@@ -25,3 +25,9 @@ Known issues from a past cloud session (LAB setup):
   `python3 -m http.server`, and run setup with `GITHUB_API_URL=http://127.0.0.1:<port>`.
 - Model runs need `.env` (copy `.env.example`): `GOOGLE_CLOUD_PROJECT`, `HARNESS2_SOLVER_MODEL`,
   `HARNESS2_JUDGE_MODEL`, plus Google Cloud credentials. None were configured yet.
+
+## i-have-adhd/
+
+A Claude Code plugin (MIT, by Ayoub Ghriss; upstream github.com/ayghri/i-have-adhd) that shapes replies for an
+ADHD reader. Install and usage are in `i-have-adhd/README.md` and `i-have-adhd/INSTALL.md`. Its `.github/`
+folder is inert here (only the repository root's `.github/` runs).
