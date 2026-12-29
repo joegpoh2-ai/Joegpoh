@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jump for Egg in Space</title>
-<meta name="claude:search" content="A 3D Roblox-style simulator game. Walk a blocky avatar around a studded 3D world, lift a barbell to build strength, then stand on the launch pad and time a power meter to throw an egg up through the clouds into space. The egg hatches a pet that follows you and earns coins for upgrades. A 3D clicker and incremental game built for YouTube Playables.">
+<meta name="claude:search" content="A 3D Roblox-style simulator game. Walk a blocky avatar around a studded 3D world, lift a barbell to build strength, then stand on the launch pad and time a power meter to throw an egg up through the clouds into space. The egg hatches a pet that lives in your pen and earns coins for new barbells, egg trails and upgrades. A 3D clicker and incremental game built for YouTube Playables.">
 <!-- The YouTube Playables SDK must load before any game code. Outside YouTube it does nothing. -->
 <script src="https://www.youtube.com/game_api/v1"></script>
 <style>
@@ -49,18 +49,33 @@ button:disabled{filter:grayscale(.85) brightness(.85);cursor:default}
 .big span{font-size:22px}
 .big small{font-size:11px;margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #jump{grid-column:2;min-height:54px;border-radius:30px;font-size:16px}
-#meter{position:fixed;right:calc(env(safe-area-inset-right) + 40px);top:50%;transform:translateY(-62%);width:46px;height:min(38vh,260px);border:4px solid var(--line);border-radius:10px;background:linear-gradient(to top,#e0302a,#ffd23a 55%,#7cea5c 70%);display:none;box-shadow:0 4px 0 var(--line)}
-#meter.on{display:block}
-#meter .perfect{position:absolute;left:0;right:0;top:0;height:10%;background:#ffe04a;border-bottom:3px solid var(--line)}
-#meter .great{position:absolute;left:0;right:0;top:10%;height:20%;border-bottom:3px solid var(--line)}
-#needle{position:absolute;left:-18px;right:-6px;height:8px;margin-top:-4px;background:#fff;border:2px solid var(--line);border-radius:4px}
-#needle::before{content:"";position:absolute;left:-4px;top:-8px;border:10px solid transparent;border-left:14px solid #fff;filter:drop-shadow(-2px 0 0 #111)}
-#meter b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:8px;font-size:22px;white-space:nowrap}
-#banner{position:fixed;left:0;right:0;top:30%;text-align:center;pointer-events:none;display:none}
+#meter{position:fixed;right:calc(env(safe-area-inset-right) + 10px);top:46%;transform:translateY(-50%);height:min(50vh,360px);width:auto;aspect-ratio:120/280;display:none;overflow:visible;filter:drop-shadow(0 4px 0 rgba(17,17,17,.6))}
+body.aim #meter{display:block}
+@media (max-width:600px) and (min-height:561px){#meter{height:min(34vh,290px);top:44%;right:calc(env(safe-area-inset-right) + 6px)}}
+body.aim #side,body.aim #joy,body.aim #lift,body.aim #jump,body.fly #side,body.fly #joy,body.fly #actions,body.busy #side,body.busy #joy,body.busy #actions{visibility:hidden}
+body.fly #goal,body.fly .best{visibility:hidden}
+body.aim #actions{right:auto;left:50%;transform:translateX(-50%);grid-template-columns:min(300px,86vw)}
+body.aim #lift,body.aim #jump{display:none}
+#flight{display:none;pointer-events:none}
+body.fly #flight{display:block}
+#ladder{position:fixed;left:calc(env(safe-area-inset-left) + 22px);top:54%;transform:translateY(-50%);height:min(56vh,440px);width:10px;border-radius:8px;background:linear-gradient(#b06aff,#4fc3ff 55%,#7cea5c);border:2px solid var(--line)}
+.stop{position:absolute;left:50%;width:14px;height:14px;margin:0 0 -7px -7px;border-radius:50%;background:#7e86a8;border:2px solid var(--line);font-style:normal}
+.stop b{position:absolute;left:18px;top:-3px;font-size:11px;white-space:nowrap;opacity:.6;line-height:14px;text-shadow:-1px -1px 0 #111,1px -1px 0 #111,-1px 1px 0 #111,1px 1px 0 #111}
+.stop.on{background:#ffe04a}.stop.on b{opacity:1}
+@media (max-width:360px){#ladder{top:60%;height:46vh}}
+#ladEgg{position:absolute;left:50%;width:24px;height:30px;margin:0 0 -15px -12px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:linear-gradient(#fff,#ffd98a);border:3px solid var(--line);z-index:2}
+#ladBest{position:absolute;left:-16px;width:42px;height:4px;margin-bottom:-2px;background:#ff5d8a;border:1px solid var(--line);z-index:1}
+#luck{position:fixed;right:calc(env(safe-area-inset-right) + 10px);top:calc(env(safe-area-inset-top) + 10px);font-size:13px}
+#fast{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 26px);text-align:center;font-size:18px}
+#alt{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 104px);text-align:center}
+#altH{display:block;font-size:min(12vw,54px);line-height:1}
+#altZ{display:block;font-size:min(5vw,22px);margin-top:6px;color:#ffe04a}
+body.fly #banner{top:66%}
+@media (max-height:560px),(min-width:700px){#alt{top:calc(env(safe-area-inset-top) + 12px)}}
+#banner{position:fixed;left:0;right:0;top:36%;text-align:center;pointer-events:none;display:none}
 #banner.on{display:block;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
 #banner b{display:block;font-size:min(13vw,64px);line-height:1}
 #banner small{display:block;font-size:min(5vw,22px);margin-top:6px}
-#alt{position:fixed;left:0;right:0;top:20%;text-align:center;font-size:min(9vw,40px);pointer-events:none;display:none}
 .float{position:fixed;pointer-events:none;font-size:22px;transform:translate(-50%,-50%);animation:rise 1s ease-out forwards}
 @keyframes rise{to{transform:translate(-50%,-140%);opacity:0}}
 .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(10,5,30,.55)}
@@ -107,6 +122,16 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 #toast.on{opacity:1}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:#2c6fe0;font-size:30px;text-align:center;padding:20px}
 #loading.off{display:none}
+#tabs{display:none;grid-template-columns:1fr 1fr;gap:8px;padding:8px 10px 4px}
+.list.stars{background:radial-gradient(circle at 12% 18%,#fff 1px,transparent 2px),radial-gradient(circle at 72% 8%,#fff 1px,transparent 2px),radial-gradient(circle at 38% 62%,#bcd 1px,transparent 2px),radial-gradient(circle at 88% 48%,#fff 1.5px,transparent 2.5px),radial-gradient(circle at 55% 88%,#fff 1px,transparent 2px),#1b2250;background-size:170px 150px,170px 150px,170px 150px,170px 150px,170px 150px,auto}
+.tip{margin:0;padding:6px 10px;border-radius:10px;background:#2a3270;font:700 13px/1.35 system-ui,sans-serif;color:#d6defc}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.tcard{background:linear-gradient(#3a4690,#2a3270);border:3px solid var(--line);border-radius:14px;padding:4px 8px 10px;text-align:center;display:grid;gap:3px;justify-items:center}
+.tcard.on{outline:3px solid #7af0ff;outline-offset:-1px}
+.tcard canvas{width:100%;max-width:140px;height:auto;aspect-ratio:280/220;display:block}
+.tcard b{font-size:16px}.tcard i{font-size:12px;font-style:normal}
+.mul{font:800 13px system-ui,sans-serif;color:#ffe04a}
+.tbuy{width:100%;font-size:15px;margin-top:3px}
 @media (max-width:420px){#actions{grid-template-columns:96px 96px;gap:8px}.big span{font-size:19px}#joy{width:118px;height:118px}}
 @media (max-height:480px){.sbtn{width:54px;height:54px}.sbtn svg{width:26px;height:26px}.big{min-height:62px}#jump{min-height:44px}#joy{width:110px;height:110px}}
 @media (prefers-reduced-motion:reduce){.card,#banner.on{animation:none}#toast{transition:none}.float{animation-duration:.01s}}
@@ -141,8 +166,25 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
   <button id="throw" class="big chunk orange"><span class="ol" id="throwlbl">THROW!</span><small class="ol" id="throwsub">Go to pad</small></button>
 </div>
 
-<div id="meter"><b class="ol">TAP!</b><div class="perfect"></div><div class="great"></div><div id="needle"></div></div>
-<div id="alt" class="ol"></div>
+<svg id="meter" viewBox="0 0 120 280" aria-hidden="true">
+  <defs>
+    <linearGradient id="gFuel" x1="0" y1="212" x2="0" y2="12" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff5a3a"/><stop offset=".55" stop-color="#ffb52e"/><stop offset=".72" stop-color="#5fe0c0"/><stop offset=".9" stop-color="#7af0ff"/></linearGradient>
+    <clipPath id="cRocket"><path d="M50 10C72 22 80 52 80 84V212H20V84C20 52 28 22 50 10Z"/></clipPath>
+  </defs>
+  <g id="fire"><path d="M-20 0Q-24 22 0 44Q24 22 20 0Z" fill="#ff8a1f" stroke="#111" stroke-width="3"/><path d="M-10 0Q-11 14 0 26Q11 14 10 0Z" fill="#ffe04a"/></g>
+  <path d="M20 156L2 192V222L20 210ZM80 156L98 192V222L80 210Z" fill="#ff6fa8" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M32 212h36l5 14H27z" fill="#5b6276" stroke="#111" stroke-width="4" stroke-linejoin="round"/>
+  <g clip-path="url(#cRocket)"><rect width="120" height="280" fill="#2b3160"/><rect id="fuel" x="0" y="212" width="120" height="210" fill="url(#gFuel)"/><path d="M0 32H120M0 72H120" stroke="#fff" stroke-width="3" stroke-dasharray="7 5"/><path d="M29 60V205" stroke="#fff" stroke-opacity=".35" stroke-width="7" stroke-linecap="round"/></g>
+  <path d="M50 10C72 22 80 52 80 84V212H20V84C20 52 28 22 50 10Z" fill="none" stroke="#111" stroke-width="5" stroke-linejoin="round"/>
+  <path id="rkstar" d="M50-8l6 12 13 2-9.500 9 2.300 13L50 22l-11.800 6 2.300-13L31 6l13-2z" fill="#ffe04a" stroke="#111" stroke-width="3.500" stroke-linejoin="round"/>
+  <g id="needle"><path d="M84 0L104-12V12Z" fill="#fff" stroke="#111" stroke-width="3.500" stroke-linejoin="round"/></g>
+</svg>
+<div id="flight">
+  <div id="ladder"><div id="ladBest"></div><div id="ladEgg"></div></div>
+  <div id="alt"><b id="altH" class="ol"></b><b id="altZ" class="ol"></b></div>
+  <div id="luck" class="ol"></div>
+  <div id="fast" class="ol">Tap to speed up</div>
+</div>
 <div id="banner"><b class="ol" id="bannerT"></b><small class="ol" id="bannerS"></small></div>
 <div id="floats"></div>
 <div id="flash"></div>
@@ -150,6 +192,7 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 <div id="sheet" class="modal" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="win">
     <div class="wh blue" id="sheetHead"><div><h2 class="ol" id="sheetTitle">Shop</h2><p class="ol" id="sheetSub"></p></div><button class="chunk red" id="closeSheet"><span class="ol">Done</span></button></div>
+    <div id="tabs"><button id="tabUp"><span class="ol">Upgrades</span></button><button id="tabTr"><span class="ol">Trails</span></button></div>
     <div class="list" id="sheetList"></div>
   </div>
 </div>

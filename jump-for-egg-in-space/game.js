@@ -89,16 +89,31 @@ const UP = {
   db: { n: 'Barbell', max: DB.length - 1, cost: l => 20 * 8 ** l },
   auto: { n: 'Auto lift', max: 20, cost: l => 50 * 3 ** l },
   arm: { n: 'Rocket arm', max: 15, cost: l => 100 * 4 ** l },
-  slots: { n: 'Pet slots', max: 7, cost: l => 500 * 10 ** l },
+  slots: { n: 'Pen slots', max: 7, cost: l => 500 * 10 ** l },
   luck: { n: 'Lucky eggs', max: 10, cost: l => 300 * 5 ** l },
   magnet: { n: 'Coin magnet', max: 20, cost: l => 200 * 3.5 ** l },
 };
+// Egg trails: each one repaints the egg, changes its trail and multiplies strength per lift. Kept after a rebirth.
+const TRAILS = [
+  { n: 'Speckled', m: 1, cost: 0, r: 0, p: 'speck', c: ['#fff3cf', '#ffb35c', '#ff7a8a'] },
+  { n: 'Leafy', m: 1.3, cost: 150, r: 0, p: 'leaf', c: ['#d8f7a0', '#4fb83d', '#1f7a3a'] },
+  { n: 'Bubble', m: 1.7, cost: 4e3, r: 0, p: 'bubble', c: ['#bdf3ff', '#3fb8f0', '#ffffff'] },
+  { n: 'Honey', m: 2.2, cost: 6e4, r: 0, p: 'honey', c: ['#ffd65a', '#f09a1a', '#a85a10'] },
+  { n: 'Lava Lamp', m: 3, cost: 1e6, r: 1, p: 'blob', c: ['#5a1fa8', '#ff4d7a', '#ffb03a'] },
+  { n: 'Snowcone', m: 4, cost: 2e7, r: 1, p: 'stripe', c: ['#ffffff', '#ff6a9a', '#58c8ff'] },
+  { n: 'Neon Zap', m: 5.5, cost: 4e8, r: 1, p: 'zig', c: ['#14204a', '#3dffb0', '#f6ff4a'] },
+  { n: 'Candy Swirl', m: 7.5, cost: 8e9, r: 2, p: 'swirl', c: ['#ffc2ea', '#ff4fb0', '#8a5cff'] },
+  { n: 'Comet', m: 10, cost: 1.5e11, r: 2, p: 'streak', c: ['#12305e', '#7ae0ff', '#ffffff'] },
+  { n: 'Aurora', m: 14, cost: 3e12, r: 3, p: 'wave', c: ['#0d2b45', '#4dffb8', '#b06aff'] },
+  { n: 'Supernova', m: 20, cost: 6e13, r: 4, p: 'burst', c: ['#7a0f2e', '#ff8a1f', '#fff3a0'] },
+  { n: 'Wormhole', m: 30, cost: 1e15, r: 5, p: 'ring', c: ['#0a0818', '#12e0b8', '#d05aff'] },
+];
 const INV_MAX = 60;
 
 // ---------- State & saving ----------
 const KEY = 'jump-for-egg-in-space-save';
 const fresh = () => ({ v: 2, rebirths: 0, coins: 0, strength: 0, curls: 0, best: 0, throws: 0, perfect: 0,
-  up: { db: 0, auto: 0, arm: 0, slots: 0, luck: 0, magnet: 0 }, inv: [], dex: [], t: Date.now(), done: false });
+  up: { db: 0, auto: 0, arm: 0, slots: 0, luck: 0, magnet: 0 }, trail: 0, trails: [0], inv: [], dex: [], t: Date.now(), done: false });
 let S = fresh(), TEAM = [], INC = 0;
 function parseSave(str) {
   const d = fresh();
@@ -116,6 +131,8 @@ function parseSave(str) {
     if (o.up && typeof o.up === 'object') for (const k in d.up) if (Number.isFinite(o.up[k])) d.up[k] = Math.min(Math.max(0, Math.floor(o.up[k])), UP[k].max);
     if (Array.isArray(o.inv)) d.inv = o.inv.filter(i => Number.isInteger(i) && PETS[i]).slice(0, INV_MAX);
     if (Array.isArray(o.dex)) d.dex = [...new Set(o.dex.filter(i => Number.isInteger(i) && PETS[i]))];
+    if (Array.isArray(o.trails)) d.trails = [...new Set([0, ...o.trails.filter(i => Number.isInteger(i) && TRAILS[i])])];
+    if (d.trails.includes(o.trail)) d.trail = o.trail;
     d.done = !!o.done;
   } catch (e) { logWarn(); }
   return d;
@@ -141,7 +158,8 @@ function saveInterval() { clearInterval(saveIv); saveIv = setInterval(() => { if
 const rbStrMult = (r = S.rebirths) => 1 + r;          // ×2 strength per lift after 1 rebirth, ×3 after 2…
 const rbCoinMult = (r = S.rebirths) => 1 + 0.5 * r;   // +50% coins per rebirth
 const rebirthReq = (r = S.rebirths) => 1e4 * 6 ** r;  // strength needed to rebirth
-const gain = () => DB[S.up.db][1] * rbStrMult();
+const liftMult = () => rbStrMult() * TRAILS[S.trail].m;
+const gain = () => DB[S.up.db][1] * liftMult();
 const armMult = () => 1.3 ** S.up.arm;
 const coinMult = () => 1.25 ** S.up.magnet * rbCoinMult();
 const slots = () => 3 + S.up.slots;
@@ -301,6 +319,44 @@ function block(w, h, d, col, x = 0, y = 0, z = 0, parent) {
   if (parent) parent.add(m);
   return m;
 }
+// Unit cube with soft, rounded edges (toy-like plastic look).
+const RBOX = (() => {
+  const g = new T3.BoxGeometry(1, 1, 1, 6, 6, 6), P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, r = 0.17;
+  const steps = [0, 0.5 - r, 0.5 - r * 0.38, 0.5];
+  const map = v => Math.sign(v) * steps[Math.round(Math.abs(v) * 6)];
+  const v = new T3.Vector3(), q = new T3.Vector3(), lim = x => Math.max(-(0.5 - r), Math.min(0.5 - r, x));
+  for (let i = 0; i < P.count; i++) {
+    v.set(map(P.getX(i)), map(P.getY(i)), map(P.getZ(i))); q.set(lim(v.x), lim(v.y), lim(v.z)); v.sub(q).normalize();
+    N.setXYZ(i, v.x, v.y, v.z); P.setXYZ(i, q.x + v.x * r, q.y + v.y * r, q.z + v.z * r);
+    U.setXY(i, map(U.getX(i) - 0.5) + 0.5, map(U.getY(i) - 0.5) + 0.5);
+  }
+  return g;
+})();
+function rblock(...a) { const m = block(...a); m.geometry = RBOX; return m; }
+function mesh(geo, m, x = 0, y = 0, z = 0, parent) {
+  const o = new T3.Mesh(geo, typeof m === 'string' ? mat(m) : m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true;
+  if (parent) parent.add(o);
+  return o;
+}
+// Multi-line sign whose text can change. lines: [text, colour, px]. Only redraws when the text changes.
+function makeSign(width, flat = false) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const tex = new T3.CanvasTexture(c); tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = 4;
+  const obj = flat ? new T3.Mesh(new T3.PlaneGeometry(1, 0.5), new T3.MeshBasicMaterial({ map: tex, transparent: true }))
+    : new T3.Sprite(new T3.SpriteMaterial({ map: tex, depthWrite: false }));
+  obj.scale.set(width, flat ? width : width / 2, 1);
+  let key = '';
+  return { obj, set(lines) {
+    const k = JSON.stringify(lines); if (k === key) return; key = k;
+    const g = c.getContext('2d'); g.clearRect(0, 0, 512, 256); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = '#141a33';
+    let y = 128 - lines.reduce((a, l) => a + l[2] * 1.12, 0) / 2;
+    for (const [t, col, px] of lines) {
+      g.font = `900 ${px}px "Arial Black", system-ui, sans-serif`; g.lineWidth = px * 0.24; y += px * 0.56;
+      g.strokeText(t, 256, y, 490); g.fillStyle = col; g.fillText(t, 256, y, 490); y += px * 0.56;
+    }
+    tex.needsUpdate = true;
+  }, dispose() { tex.dispose(); obj.material.dispose(); } };
+}
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -320,7 +376,8 @@ function label(text, color = '#ffffff', scale = 1) {
 }
 
 // ---------- World ----------
-const LIFT_PAD = new T3.Vector3(-10, 0, 0), LAUNCH = new T3.Vector3(10, 0, 0), SHOP = new T3.Vector3(0, 0, -15);
+const LIFT_PAD = new T3.Vector3(-10, 0, 0), LAUNCH = new T3.Vector3(10, 0, 0), SHOP = new T3.Vector3(-13, 0, -14), TRAILSHOP = new T3.Vector3(13, 0, -14);
+const PEN = { x: 16, z0: -41, z1: -21, gate: 2.7 }; // the pet pen: |x| < 16, z between z0 and z1, gate in the front middle
 const WORLD_R = 58;
 // Studded baseplate
 const studTex = canvasTex(64, 64, (c) => {
@@ -338,48 +395,109 @@ block(280, 4, 280, '#3f8f31', 0, -2.05, 0, scene).castShadow = false;
 // Lift zone
 const liftPad = new T3.Mesh(new T3.CylinderGeometry(3.6, 3.6, 0.3, 32), mat('#ffd23a')); liftPad.position.copy(LIFT_PAD).setY(0.15); liftPad.receiveShadow = true; scene.add(liftPad);
 const liftSign = label('LIFT ZONE ×2', '#ffe04a', 1); liftSign.position.copy(LIFT_PAD).setY(9.5); scene.add(liftSign);
-// Weight rack beside the lift zone
-const rack = new T3.Group(); rack.position.set(-16, 0, -2); scene.add(rack);
-block(0.5, 5, 0.5, '#3a3f4b', -2, 2.5, 0, rack); block(0.5, 5, 0.5, '#3a3f4b', 2, 2.5, 0, rack); block(5, 0.4, 1.4, '#3a3f4b', 0, 0.2, 0, rack);
-const rackPlates = [0, 1, 2].map(i => block(3.6, 0.5, 1.2, DB[0][2], 0, 1.4 + i * 1.3, 0, rack));
+// Bar stand: shows the next bar you can buy, with a buy pad in front.
+const barStand = new T3.Group(); barStand.position.set(-20, 0, -2); scene.add(barStand);
+mesh(new T3.CylinderGeometry(2.6, 3, 0.8, 32), '#39406b', 0, 0.4, 0, barStand);
+mesh(new T3.TorusGeometry(2.6, 0.14, 8, 40), mat('#7af0ff', { emissive: '#1a8aa0' }), 0, 0.82, 0, barStand).rotation.x = Math.PI / 2;
+const showBar = new T3.Group(); showBar.position.y = 3.6; barStand.add(showBar);
+const barSign = makeSign(9); barSign.obj.position.y = 7.6; barStand.add(barSign.obj);
+// Buy pads: walk on to buy.
+const BUYPADS = [];
+function buyPad(x, z, k) {
+  const g = new T3.Group(); g.position.set(x, 0, z); scene.add(g);
+  mesh(new T3.CylinderGeometry(2.1, 2.3, 0.24, 32), '#39406b', 0, 0.12, 0, g);
+  const top = mesh(new T3.CylinderGeometry(1.75, 1.75, 0.3, 32), new T3.MeshStandardMaterial({ color: '#8a90a8', roughness: 0.5 }), 0, 0.17, 0, g);
+  const sign = makeSign(5); sign.obj.position.y = 2.7; g.add(sign.obj);
+  BUYPADS.push({ x, z, k, top, sign, inside: false });
+}
+buyPad(-19, 6, 'db'); buyPad(8, -17.2, 'slots');
 // Launch pad
 const launchPad = new T3.Group(); launchPad.position.copy(LAUNCH); scene.add(launchPad);
 const lpBase = new T3.Mesh(new T3.CylinderGeometry(3.6, 3.9, 0.8, 32), mat('#3a3f4b')); lpBase.position.y = 0.4; lpBase.receiveShadow = true; lpBase.castShadow = true; launchPad.add(lpBase);
 const lpRing = new T3.Mesh(new T3.TorusGeometry(3.0, 0.22, 8, 40), mat('#ffd23a', { emissive: '#7a5a00' })); lpRing.rotation.x = Math.PI / 2; lpRing.position.y = 0.85; launchPad.add(lpRing);
 const beam = new T3.Mesh(new T3.CylinderGeometry(2.6, 2.6, 18, 24, 1, true), new T3.MeshBasicMaterial({ color: '#ffe04a', transparent: true, opacity: 0.16, side: T3.DoubleSide, depthWrite: false }));
 beam.position.y = 9.8; launchPad.add(beam);
-const launchSign = label('LAUNCH PAD', '#ffffff', 1); launchSign.position.set(0, 10.5, 0); launchPad.add(launchSign);
-// Shop stand
+const launchSign = label('LAUNCH PAD', '#ffffff', 1); launchSign.position.set(0, 7, 0); launchPad.add(launchSign);
+// Shop stand (upgrades)
 const shop = new T3.Group(); shop.position.copy(SHOP); scene.add(shop);
-block(7, 3, 3, '#ffffff', 0, 1.5, 0, shop); block(7.4, 0.4, 3.4, '#2aa52a', 0, 3.1, 0, shop);
-block(0.4, 4, 0.4, '#8a5a32', -3.3, 5, 1.2, shop); block(0.4, 4, 0.4, '#8a5a32', 3.3, 5, 1.2, shop);
-for (let i = 0; i < 7; i++) block(1, 0.5, 4, i % 2 ? '#ffffff' : '#ff5d3a', -3 + i, 7.1, 0.5, shop);
-const shopSign = label('SHOP', '#7cea5c', 1); shopSign.position.set(0, 9.6, 0); shop.add(shopSign);
-const shopMat = new T3.Mesh(new T3.CylinderGeometry(2.4, 2.4, 0.2, 24), mat('#2aa52a', { emissive: '#0d3a0d' })); shopMat.position.set(0, 0.1, 3.8); shop.add(shopMat);
+rblock(7, 3, 3, '#fff6e6', 0, 1.5, 0, shop); rblock(7.5, 0.6, 3.5, '#2aa52a', 0, 3.1, 0, shop);
+for (const sx of [-3.2, 3.2]) mesh(new T3.CylinderGeometry(0.2, 0.2, 4.4, 12), '#8a5a32', sx, 5, 1.2, shop);
+for (let i = 0; i < 7; i++) { const a = rblock(1.08, 0.6, 4.4, i % 2 ? '#ffffff' : '#ff5d3a', -3.1 + i * 1.035, 7.1, 0.5, shop); a.rotation.x = 0.16; }
+const shopSign = label('UPGRADES', '#7cea5c', 1); shopSign.position.set(0, 9.4, 0); shop.add(shopSign);
+mesh(new T3.CylinderGeometry(2.4, 2.4, 0.2, 32), mat('#2aa52a', { emissive: '#0d3a0d' }), 0, 0.1, 3.8, shop);
+// Trail stand: a little observatory with sample eggs on the counter (eggs are added once their skins exist)
+const trailShop = new T3.Group(); trailShop.position.copy(TRAILSHOP); scene.add(trailShop);
+mesh(new T3.CylinderGeometry(3.7, 3.9, 2.6, 32), '#46508c', 0, 1.3, 0, trailShop);
+mesh(new T3.CylinderGeometry(4, 4, 0.4, 32), '#7af0ff', 0, 2.75, 0, trailShop);
+for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; mesh(new T3.CylinderGeometry(0.2, 0.2, 3.6, 12), '#e9eef6', Math.cos(a) * 3.3, 4.7, Math.sin(a) * 3.3, trailShop); }
+mesh(new T3.SphereGeometry(4.1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat('#ff8ac4', { side: T3.DoubleSide }), 0, 6.4, 0, trailShop);
+mesh(new T3.TorusGeometry(4.1, 0.22, 10, 40), '#ffffff', 0, 6.4, 0, trailShop).rotation.x = Math.PI / 2;
+const trailSign = label('TRAILS', '#ff9ad5', 1); trailSign.position.set(0, 12, 0); trailShop.add(trailSign);
+mesh(new T3.CylinderGeometry(2.4, 2.4, 0.2, 32), mat('#e0559a', { emissive: '#4a1030' }), 0, 0.1, 5.2, trailShop);
+// Pet pen
+const pen = new T3.Group(); scene.add(pen);
+{
+  const W2 = PEN.x, za = PEN.z0, zb = PEN.z1, post = (x, z) => { mesh(new T3.CylinderGeometry(0.3, 0.34, 2.3, 12), '#ffffff', x, 1.15, z, pen); mesh(new T3.SphereGeometry(0.42, 14, 10), '#ff8ac4', x, 2.45, z, pen); };
+  const lawn = mesh(new T3.PlaneGeometry(W2 * 2, zb - za), new T3.MeshStandardMaterial({ color: '#ffe9a8', transparent: true, opacity: 0.42 }), 0, 0.03, (za + zb) / 2, pen); lawn.rotation.x = -Math.PI / 2; lawn.castShadow = false;
+  for (let x = -W2; x <= W2; x += 4) { post(x, za); if (Math.abs(x) > 3) post(x, zb); }
+  for (let z = za + 4; z < zb; z += 4) { post(-W2, z); post(W2, z); }
+  for (const y of [0.85, 1.65]) {
+    rblock(W2 * 2, 0.28, 0.2, '#7ad8e8', 0, y, za, pen);
+    for (const s of [-1, 1]) { rblock(W2 - 3.4, 0.28, 0.2, '#7ad8e8', s * (W2 + 3.4) / 2, y, zb, pen); rblock(0.2, 0.28, zb - za, '#7ad8e8', s * W2, y, (za + zb) / 2, pen); }
+  }
+  for (const s of [-1, 1]) mesh(new T3.CylinderGeometry(0.42, 0.5, 7, 16), '#ffffff', s * 3.4, 3.5, zb, pen);
+  const arch = mesh(new T3.TorusGeometry(3.4, 0.42, 12, 28, Math.PI), '#ff8ac4', 0, 7, zb, pen); arch.scale.y = 0.75;
+  rblock(7.6, 2.5, 0.4, '#39406b', 0, 6.4, zb + 0.1, pen);
+  // Nest, water bowl and bushes
+  mesh(new T3.TorusGeometry(1.5, 0.5, 10, 24), '#e0b45a', -10, 0.4, -36, pen).rotation.x = Math.PI / 2;
+  for (const [x, z] of [[-10.4, -36], [-9.5, -35.7], [-10, -36.6]]) { const e = mesh(new T3.SphereGeometry(0.45, 14, 10), '#fff6e6', x, 0.75, z, pen); e.scale.y = 1.25; }
+  mesh(new T3.CylinderGeometry(1.5, 1.2, 0.6, 24), '#ff8ac4', 10, 0.3, -36, pen); mesh(new T3.CylinderGeometry(1.25, 1.25, 0.1, 24), mat('#58c8ff', { roughness: 0.15 }), 10, 0.58, -36, pen);
+  for (const [x, z, r] of [[-13.5, -39, 1.2], [13.5, -39, 1.4], [12, -39.6, 0.9]]) mesh(new T3.IcosahedronGeometry(r, 2), '#3fa34d', x, r * 0.7, z, pen);
+}
+const penSign = makeSign(7, true); penSign.obj.position.set(0, 6.45, PEN.z1 + 0.34); pen.add(penSign.obj);
+const inPen = (x, z) => Math.abs(x) < PEN.x && z > PEN.z0 && z < PEN.z1;
 // Trees, hills and a fence ring
 const TREES = [];
 function tree(x, z, sc = 1) {
   const g = new T3.Group(); g.position.set(x, 0, z); g.scale.setScalar(sc); scene.add(g);
   block(1.4, 6, 1.4, '#8a5a32', 0, 3, 0, g);
-  block(6, 4, 6, '#3fa34d', 0, 7.5, 0, g); block(4, 3, 4, '#4cbb58', 0, 10.5, 0, g);
+  rblock(6, 4, 6, '#3fa34d', 0, 7.5, 0, g); rblock(4.2, 3.2, 4.2, '#4cbb58', 0, 10.4, 0, g);
   TREES.push({ x, z, r: 1.6 * sc });
 }
-[[-24, -18, 1.2], [-30, 8, 1], [22, -22, 1.1], [30, 14, 1.3], [-18, 26, 0.9], [14, 28, 1], [-40, -30, 1.4], [42, -8, 1.2], [0, 40, 1.3], [-46, 18, 1.1], [36, 36, 1], [-8, -36, 1.2]].forEach(a => tree(...a));
-[[-70, -60, 40, 14, 30, '#6fd35c'], [60, -70, 50, 20, 30, '#78d865'], [80, 30, 30, 12, 50, '#6fd35c'], [-80, 40, 34, 18, 40, '#78d865'], [10, -95, 60, 26, 24, '#6fd35c']].forEach(([x, z, w, h, d, c]) => block(w, h, d, c, x, h / 2, z, scene));
+[[-24, -18, 1.2], [-30, 8, 1], [22, -22, 1.1], [30, 14, 1.3], [-18, 26, 0.9], [14, 28, 1], [-40, -30, 1.4], [42, -8, 1.2], [0, 40, 1.3], [-46, 18, 1.1], [36, 36, 1], [29, -44, 1.2]].forEach(a => tree(...a));
+[[-70, -60, 40, 14, 30, '#6fd35c'], [60, -70, 50, 20, 30, '#78d865'], [80, 30, 30, 12, 50, '#6fd35c'], [-80, 40, 34, 18, 40, '#78d865'], [10, -95, 60, 26, 24, '#6fd35c']].forEach(([x, z, w, h, d, c]) => rblock(w, h * 1.2, d, c, x, h * 0.4, z, scene));
+TREES.push({ x: SHOP.x, z: SHOP.z, r: 3 }, { x: TRAILSHOP.x, z: TRAILSHOP.z, r: 3.4 }, { x: -20, z: -2, r: 2.4 });
 for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; block(0.5, 2, 0.5, '#b07a44', Math.cos(a) * (WORLD_R + 1), 1, Math.sin(a) * (WORLD_R + 1), scene); }
 const sunBlock = block(10, 10, 10, mat('#ffe35a', { emissive: '#ffcc00', emissiveIntensity: 0.6 }), -60, 90, -150, scene); sunBlock.castShadow = false;
 
 // ---------- Sky layers (placed on a log scale of height) ----------
 const WY = L => 6 + 42 * L; // world height for log10(metres + 1)
-const sky = new T3.Group(); scene.add(sky);
+const cloudMat = new T3.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#c8dcf0', emissiveIntensity: 0.35 });
+// The pivot turns the whole sky so its scenery is always in front of the camera for a launch.
+const skyPivot = new T3.Group(); skyPivot.position.copy(LAUNCH); scene.add(skyPivot);
+const sky = new T3.Group(); sky.position.copy(LAUNCH).multiplyScalar(-1); skyPivot.add(sky);
+// Floating islands and balloons fill the lower sky. Angles keep clear of the camera side.
+for (const [a, d, y, sc, col] of [[2.4, 26, 40, 1, '#7cd65c'], [3.7, 30, 52, 1.3, '#8fe06a'], [4.6, 24, 70, 0.9, '#7cd65c'], [1.7, 27, 82, 1.1, '#ffb0d8'], [3.1, 38, 96, 1.7, '#8fe06a'], [4.2, 25, 112, 1, '#ffb0d8'], [2.1, 30, 126, 1.2, '#c0a0ff'], [3.5, 34, 146, 1.4, '#c0a0ff']]) {
+  const g = new T3.Group(); g.position.set(LAUNCH.x + Math.sin(a) * d, y, Math.cos(a) * d); g.scale.setScalar(sc); sky.add(g);
+  rblock(11, 1.8, 9, col, 0, 0, 0, g); mesh(new T3.ConeGeometry(5, 7, 7), mat('#a87a58', { flatShading: true }), 0, -4.2, 0, g).rotation.x = Math.PI;
+  mesh(new T3.CylinderGeometry(0.4, 0.5, 3, 10), '#8a5a32', -2, 2.2, 0, g); mesh(new T3.IcosahedronGeometry(2, 1), shade(col, -0.18), -2, 4.7, 0, g);
+  rblock(2.6, 2, 2.4, '#fff6e6', 2.4, 1.8, 0.4, g); mesh(new T3.ConeGeometry(2.1, 1.8, 4), '#ff7a6a', 2.4, 3.6, 0.4, g).rotation.y = Math.PI / 4;
+  g.traverse(o => { o.castShadow = false; });
+}
+for (const [a, d, y, c1] of [[2.8, 20, 60, '#ff7a6a'], [4.9, 26, 90, '#7ad8e8'], [2, 22, 104, '#ffd23a'], [3.9, 22, 132, '#c98bff']]) {
+  const g = new T3.Group(); g.position.set(LAUNCH.x + Math.sin(a) * d, y, Math.cos(a) * d); sky.add(g);
+  mesh(new T3.SphereGeometry(3, 20, 14), c1, 0, 3, 0, g).scale.y = 1.15; mesh(new T3.TorusGeometry(2.95, 0.3, 8, 28), '#ffffff', 0, 3, 0, g).rotation.x = Math.PI / 2;
+  mesh(new T3.CylinderGeometry(0.4, 1.3, 1, 14), '#ffffff', 0, -0.4, 0, g); rblock(1.5, 1.2, 1.5, '#a8703a', 0, -2.2, 0, g);
+  g.traverse(o => { o.castShadow = false; });
+}
 function cloud(x, L, z, sc) {
   const g = new T3.Group(); g.position.set(LAUNCH.x + x, WY(L), z); g.scale.setScalar(sc);
-  block(12, 3, 7, '#ffffff', 0, 0, 0, g); block(7, 3, 5, '#ffffff', -1, 2.5, 0, g); block(5, 2, 4, '#ffffff', 3, 1.8, 1, g);
+  for (const [x, y, z, r] of [[-4.2, 0, 0, 2.6], [-0.8, 1.2, -0.3, 3.7], [3.2, 0.5, 0.4, 3], [6, -0.4, 0, 1.9], [0.8, -0.5, 1.6, 2.7]]) mesh(new T3.SphereGeometry(r, 18, 12), cloudMat, x, y, z, g).scale.y = 0.78;
   g.traverse(o => { o.castShadow = false; }); sky.add(g);
 }
 [[-14, 1.95, -6, 1], [12, 2.15, -10, 1.3], [-8, 2.45, 8, 0.9], [16, 2.7, 4, 1.1], [-18, 2.85, -14, 1.2], [6, 2.3, 14, 0.8]].forEach(a => cloud(...a));
 const plane = new T3.Group(); plane.position.set(LAUNCH.x, WY(2.95), -14); sky.add(plane);
-block(10, 1.6, 1.6, '#f2f4f8', 0, 0, 0, plane); block(2.5, 0.3, 9, '#ff5d3a', 0.5, 0, 0, plane); block(1.4, 2.2, 0.3, '#ff5d3a', -4.4, 1.4, 0, plane);
+rblock(10, 1.9, 1.9, '#f2f4f8', 0, 0, 0, plane); rblock(2.5, 0.3, 9, '#ff5d3a', 0.5, 0, 0, plane); block(1.4, 2.2, 0.3, '#ff5d3a', -4.4, 1.4, 0, plane);
 const balloon = new T3.Group(); balloon.position.set(LAUNCH.x - 12, WY(3.65), 6); sky.add(balloon);
 { const b = new T3.Mesh(new T3.IcosahedronGeometry(3, 1), mat('#ffffff', { flatShading: true })); b.position.y = 3; balloon.add(b); block(1.2, 1, 1.2, '#ffc83d', 0, -1.2, 0, balloon); }
 const sat = new T3.Group(); sat.position.set(LAUNCH.x + 12, WY(4.35), -6); sky.add(sat);
@@ -419,15 +537,15 @@ const stars = (() => {
 const SKIN = '#f5c28b', SHIRT = '#ff6a2b', PANTS = '#384057';
 const hero = new T3.Group(); hero.position.set(0, 0, 8); scene.add(hero);
 const body = new T3.Group(); hero.add(body);
-const torso = block(2, 2, 1, SHIRT, 0, 3, 0, body);
+const torso = rblock(2, 2, 1, SHIRT, 0, 3, 0, body);
 const eggLogo = new T3.Mesh(new T3.SphereGeometry(0.32, 12, 8), mat('#fff6d6')); eggLogo.scale.set(0.8, 1, 0.3); eggLogo.position.set(0, 3.1, 0.52); body.add(eggLogo);
-function limb(x, y, col, len = 2) { const p = new T3.Group(); p.position.set(x, y, 0); body.add(p); block(1, len, 1, col, 0, -len / 2, 0, p); return p; }
+function limb(x, y, col, len = 2) { const p = new T3.Group(); p.position.set(x, y, 0); body.add(p); rblock(1, len, 1, col, 0, -len / 2, 0, p); return p; }
 const legL = limb(-0.5, 2, PANTS), legR = limb(0.5, 2, PANTS);
 const armL = limb(-1.5, 3.9, SKIN), armR = limb(1.5, 3.9, SKIN);
-block(1.04, 0.7, 1.04, SHIRT, 0, -0.35, 0, armL); block(1.04, 0.7, 1.04, SHIRT, 0, -0.35, 0, armR);
+rblock(1.08, 0.9, 1.08, SHIRT, 0, -0.4, 0, armL); rblock(1.08, 0.9, 1.08, SHIRT, 0, -0.4, 0, armR);
 const head = new T3.Group(); head.position.set(0, 4.65, 0); body.add(head);
 const headMesh = new T3.Mesh(new T3.CylinderGeometry(0.62, 0.62, 1.2, 20), mat(SKIN)); headMesh.castShadow = true; head.add(headMesh);
-block(1.36, 0.38, 1.36, '#5a3418', 0, 0.62, -0.02, head);
+rblock(1.4, 0.55, 1.4, '#5a3418', 0, 0.6, -0.04, head);
 const band = new T3.Mesh(new T3.CylinderGeometry(0.66, 0.66, 0.2, 20), mat('#2f86ff')); band.position.y = 0.28; head.add(band);
 const faceTex = canvasTex(128, 128, (c) => {
   c.fillStyle = '#111'; c.beginPath(); c.ellipse(42, 52, 8, 12, 0, 0, Math.PI * 2); c.fill(); c.beginPath(); c.ellipse(86, 52, 8, 12, 0, 0, Math.PI * 2); c.fill();
@@ -446,18 +564,87 @@ let rbPillar = 0;
 function updateHalo() { const on = S.rebirths > 0; halo.visible = auraRing.visible = on; halo.material.color.set(rbColor()); auraRing.material.color.set(rbColor()); }
 // Barbell
 const barbell = new T3.Group(); hero.add(barbell);
-const barMat = new T3.MeshStandardMaterial({ color: DB[0][2], roughness: 0.5 });
-{
-  const bar = new T3.Mesh(new T3.CylinderGeometry(0.09, 0.09, 4.6, 8), mat('#555b66', { metalness: 0.5, roughness: 0.4 })); bar.rotation.z = Math.PI / 2; bar.castShadow = true; barbell.add(bar);
-  for (const sx of [-1.95, 1.95]) { const pl = new T3.Mesh(new T3.CylinderGeometry(0.62, 0.62, 0.32, 16), barMat); pl.rotation.z = Math.PI / 2; pl.position.x = sx; pl.castShadow = true; barbell.add(pl); }
+// One 3D model per bar. add(sx) builds the weight on one end; every bar shares the same grip size.
+const starGeo = (() => { const sh = new T3.Shape(); for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 0.5 : 1.05; if (i) sh.lineTo(Math.cos(a) * r, Math.sin(a) * r); else sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); } const g = new T3.ExtrudeGeometry(sh, { depth: 0.4, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 }); g.translate(0, 0, -0.2); g.rotateY(Math.PI / 2); return g; })();
+const cylX = (r, len, seg = 28, r2 = r) => { const g = new T3.CylinderGeometry(r, r2, len, seg); g.rotateZ(Math.PI / 2); return g; };
+const ringX = (r, t) => { const g = new T3.TorusGeometry(r, t, 10, 32); g.rotateY(Math.PI / 2); return g; };
+const metal = (c, r = 0.3) => mat(c, { metalness: 0.45, roughness: r });
+const BAR_ENDS = [
+  g => { mesh(cylX(0.85, 0.55), '#ff9ad5', 0, 0, 0, g); mesh(ringX(0.62, 0.28), '#ffd0ec', 0.3, 0, 0, g); mesh(ringX(0.62, 0.28), '#ffd0ec', -0.3, 0, 0, g); },
+  g => { mesh(new T3.SphereGeometry(0.88, 24, 18), mat('#46b4ff', { roughness: 0.15 }), 0, 0, 0, g); mesh(ringX(0.86, 0.13), '#ffffff', 0, 0, 0, g); },
+  g => { [[0.95, 0], [0.75, 0.32], [0.55, 0.6]].forEach(([r, x]) => mesh(cylX(r, 0.28), metal('#5a5d70'), x - 0.15, 0, 0, g)); mesh(ringX(0.6, 0.08), '#ff7a3a', -0.3, 0, 0, g); },
+  g => { for (const x of [-0.3, 0.12, 0.54]) mesh(cylX(0.98 - x * 0.2, 0.3, 6), metal('#c3ccd9', 0.22), x, 0, 0, g); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; mesh(new T3.SphereGeometry(0.1, 8, 6), '#39406b', -0.46, Math.cos(a) * 0.68, Math.sin(a) * 0.68, g); } },
+  g => { const m = metal('#ffc42e', 0.18); rblock(0.8, 0.55, 1.7, m, 0, -0.5, 0, g); rblock(0.8, 0.55, 1.4, m, 0, 0.05, 0, g); rblock(0.8, 0.55, 1.0, m, 0, 0.6, 0, g); },
+  g => { mesh(new T3.OctahedronGeometry(1.1), mat('#9db4d6', { flatShading: true, metalness: 0.5, roughness: 0.25 }), 0, 0, 0, g); mesh(ringX(0.85, 0.12), metal('#5a7ab0'), 0, 0, 0, g); },
+  g => { mesh(new T3.SphereGeometry(0.98, 20, 14), '#cfcbe6', 0, 0, 0, g); for (const [x, y, z, r] of [[0.5, 0.6, 0.45, 0.3], [-0.3, -0.5, 0.72, 0.26], [0.35, -0.3, -0.8, 0.32], [0.1, 0.9, -0.3, 0.22], [0.85, -0.2, 0.3, 0.24]]) mesh(new T3.SphereGeometry(r, 12, 8), '#9a94bd', x, y, z, g); },
+  g => { mesh(new T3.IcosahedronGeometry(1, 0), mat('#5e3226', { flatShading: true }), 0, 0, 0, g); const hot = mat('#ff8a2a', { emissive: '#ff5a10', emissiveIntensity: 0.8 }); for (const [x, y, z] of [[0.6, 0.5, 0.4], [-0.4, 0.6, 0.5], [0.2, -0.7, 0.5], [0.5, 0, -0.75], [-0.3, -0.3, -0.8]]) mesh(new T3.OctahedronGeometry(0.34), hot, x, y, z, g); g.add(glow('#ff6a1f', 3, 0.35)); },
+  g => { mesh(new T3.SphereGeometry(0.7, 20, 14), mat('#b8fbff', { emissive: '#2ad0ff', emissiveIntensity: 0.8 }), 0, 0, 0, g); mesh(ringX(1, 0.09), '#39406b', 0, 0, 0, g); mesh(ringX(1, 0.09), '#39406b', 0, 0, 0, g).rotation.y = Math.PI / 2; g.add(glow('#4fe8ff', 3.4, 0.5)); },
+  g => { mesh(starGeo, mat('#fff07a', { emissive: '#8a7000' }), 0.15, 0, 0, g); mesh(starGeo, mat('#ffb52e', { emissive: '#6a3a00' }), -0.3, 0, 0, g).scale.setScalar(0.7); g.add(glow('#fff07a', 3, 0.35)); },
+  g => { mesh(new T3.SphereGeometry(0.78, 22, 16), mat('#ff7ae0', { emissive: '#5a1a70' }), 0, 0, 0, g); const r = mesh(new T3.TorusGeometry(1.15, 0.14, 8, 36), mat('#a98bff', { emissive: '#3a1a80' }), 0, 0, 0, g); r.scale.z = 0.4; r.rotation.x = 1.2; mesh(new T3.SphereGeometry(0.2, 10, 8), '#7af0ff', 0.5, 0.95, 0.3, g); mesh(new T3.SphereGeometry(0.14, 10, 8), '#ffe04a', -0.4, -0.95, 0.4, g); },
+  g => { mesh(new T3.SphereGeometry(0.8, 22, 16), new T3.MeshBasicMaterial({ color: '#07040f' }), 0, 0, 0, g); const r = mesh(new T3.RingGeometry(0.95, 1.45, 40), new T3.MeshBasicMaterial({ color: '#ffb35c', side: T3.DoubleSide }), 0, 0, 0, g); r.rotation.x = 1.25; mesh(ringX(0.9, 0.06), new T3.MeshBasicMaterial({ color: '#b06aff' }), 0, 0, 0, g); g.add(glow('#b06aff', 3.6, 0.45)); },
+];
+const GRIPS = ['#ffffff', '#ffd23a', '#7a4a2a', '#39406b', '#7a2a2a', '#39406b', '#6a648f', '#2a1a1a', '#e9eef6', '#8a5cff', '#39406b', '#ffb35c'];
+function makeBar(i) {
+  const g = new T3.Group(), t = DB[i];
+  mesh(cylX(0.12, 5.2, 14), metal('#8f97a8'), 0, 0, 0, g); mesh(cylX(0.17, 1.5, 14), GRIPS[i], 0, 0, 0, g);
+  for (const s of [-1, 1]) { const e = new T3.Group(); e.position.x = s * 2.95; e.scale.x = s < 0 ? -1 : 1; g.add(e); BAR_ENDS[i](e); mesh(cylX(0.24, 0.18, 14), t[2], s * 2, 0, 0, g); }
+  return g;
 }
-// Egg (low poly)
-const eggTex = canvasTex(128, 64, (c) => {
-  c.fillStyle = '#fff6d6'; c.fillRect(0, 0, 128, 64);
-  for (const [col, x, y] of [['#ff6ac1', 20, 30], ['#4fc3ff', 52, 18], ['#7cea5c', 84, 40], ['#ff6ac1', 108, 22], ['#4fc3ff', 70, 50], ['#7cea5c', 36, 48]]) { c.fillStyle = col; c.fillRect(x - 5, y - 5, 10, 10); }
-});
-const egg = new T3.Mesh(new T3.SphereGeometry(0.9, 10, 8), new T3.MeshStandardMaterial({ map: eggTex, roughness: 0.5, flatShading: true }));
+const barCache = {};
+const barOf = (i, where) => barCache[where + i] || (barCache[where + i] = makeBar(i));
+function applyBar() { // bar in your hands, and the next one on the stand
+  const l = S.up.db, n = Math.min(l + 1, DB.length - 1);
+  barbell.clear(); barbell.add(barOf(l, 'hand'));
+  showBar.clear(); showBar.add(barOf(n, 'show'));
+}
+// ---------- Egg and trail skins ----------
+function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
+// Paints a wrap-around egg skin; also used for the shop pictures.
+function paintSkin(c, w, h, tr) {
+  const [a, b, d] = tr.c, R = rng(77), g = c.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, a); g.addColorStop(1, mix(a, b, 0.45)); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  c.lineCap = c.lineJoin = 'round';
+  const each = (n, fn) => { for (let i = 0; i < n; i++) { const x = R() * w, y = h * (0.12 + R() * 0.76), k = R(); for (const o of [-w, 0, w]) { c.save(); c.translate(x + o, y); fn(k, i); c.restore(); } } };
+  const lines = (n, fn, lw) => { for (let i = 0; i < n; i++) { c.beginPath(); for (let x = 0; x <= w; x += 4) { const y = fn(x / w, i); if (x) c.lineTo(x, y); else c.moveTo(x, y); } c.lineWidth = lw; c.strokeStyle = i % 2 ? d : b; c.stroke(); } };
+  const tau = Math.PI * 2;
+  switch (tr.p) {
+    case 'speck': each(26, (k, i) => { c.fillStyle = i % 2 ? b : d; c.beginPath(); c.ellipse(0, 0, 4 + k * 8, 3 + k * 6, k * 3, 0, tau); c.fill(); }); break;
+    case 'leaf': each(22, (k, i) => { c.rotate(k * 6); c.fillStyle = i % 2 ? b : d; c.beginPath(); c.moveTo(-17, 0); c.quadraticCurveTo(0, -15, 17, 0); c.quadraticCurveTo(0, 15, -17, 0); c.fill(); c.strokeStyle = a; c.lineWidth = 2; c.beginPath(); c.moveTo(-14, 0); c.lineTo(14, 0); c.stroke(); }); break;
+    case 'bubble': each(24, k => { const r = 6 + k * 15; c.fillStyle = 'rgba(63,184,240,.4)'; c.beginPath(); c.arc(0, 0, r, 0, tau); c.fill(); c.strokeStyle = d; c.lineWidth = 3; c.stroke(); c.fillStyle = d; c.beginPath(); c.arc(-r * 0.35, -r * 0.35, r * 0.22, 0, tau); c.fill(); }); break;
+    case 'honey': for (let row = 0; row < 10; row++) for (let q = 0; q <= 8; q++) { const x = (q + (row % 2) / 2) * w / 8, y = row * h / 9; c.beginPath(); for (let i = 0; i < 6; i++) { const t = i * Math.PI / 3 + Math.PI / 6; c.lineTo(x + Math.cos(t) * w / 14.5, y + Math.sin(t) * w / 14.5); } c.closePath(); c.fillStyle = (row * 3 + q % 8) % 4 ? 'rgba(240,154,26,.55)' : b; c.fill(); c.strokeStyle = d; c.lineWidth = 3; c.stroke(); } break;
+    case 'blob': each(18, (k, i) => { c.fillStyle = i % 2 ? b : d; c.beginPath(); c.ellipse(0, 0, 9 + k * 14, 14 + k * 24, 0, 0, tau); c.fill(); }); break;
+    case 'stripe': for (let i = -4; i < 12; i++) { c.fillStyle = [a, b, a, d][(i + 4) % 4]; c.beginPath(); const x = i * w / 8; c.moveTo(x, 0); c.lineTo(x + w / 8, 0); c.lineTo(x + w / 8 + w / 2, h); c.lineTo(x + w / 2, h); c.fill(); } break;
+    case 'zig': lines(7, (x, i) => h * (i + 0.6) / 7 + (Math.abs((x * 6 + i * 0.5) % 1 - 0.5) * 4 - 1) * 13, 6); break;
+    case 'swirl': each(11, (k, i) => { c.strokeStyle = i % 2 ? b : d; c.lineWidth = 6; c.beginPath(); for (let t = 0; t < 13; t += 0.3) { const r = t * 1.9; c.lineTo(Math.cos(t + k * 6) * r, Math.sin(t + k * 6) * r); } c.stroke(); }); break;
+    case 'streak': each(24, (k, i) => { c.strokeStyle = i % 3 ? b : d; c.lineWidth = 2 + k * 3; c.beginPath(); c.moveTo(0, 0); c.lineTo(14, 26 + k * 34); c.stroke(); c.fillStyle = d; c.beginPath(); c.arc(0, 0, 4 + k * 3, 0, tau); c.fill(); }); break;
+    case 'wave': c.globalAlpha = 0.75; lines(8, (x, i) => h * (i + 0.7) / 8 + Math.sin(x * tau * 2 + i) * 13, 13); c.globalAlpha = 1; break;
+    case 'burst': each(12, (k, i) => { c.fillStyle = i % 2 ? b : d; c.beginPath(); for (let j = 0; j < 16; j++) { const r = j % 2 ? 7 : 20 + k * 10, t = j * Math.PI / 8; c.lineTo(Math.cos(t) * r, Math.sin(t) * r); } c.fill(); }); break;
+    case 'ring': each(9, (k, i) => { for (let r = 30; r > 3; r -= 8) { c.strokeStyle = (r / 8 | 0) % 2 ? b : d; c.lineWidth = 3.5; c.beginPath(); c.ellipse(0, 0, r, r * 0.7, k * 3, 0, tau); c.stroke(); } }); break;
+  }
+}
+const skinCanvas = {}, skinMats = {};
+function skinOf(i) { if (!skinCanvas[i]) { const c = document.createElement('canvas'); c.width = c.height = 256; paintSkin(c.getContext('2d'), 256, 256, TRAILS[i]); skinCanvas[i] = c; } return skinCanvas[i]; }
+function skinMat(i) {
+  if (!skinMats[i]) { const t = new T3.CanvasTexture(skinOf(i)); t.colorSpace = T3.SRGBColorSpace; t.wrapS = T3.RepeatWrapping; t.anisotropy = 4; skinMats[i] = new T3.MeshStandardMaterial({ map: t, roughness: 0.22, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.18 }); }
+  return skinMats[i];
+}
+// Smooth egg: fatter at the bottom.
+const eggGeo = (() => { const pts = []; for (let i = 0; i <= 22; i++) { const a = Math.PI * i / 22, y = -Math.cos(a); pts.push(new T3.Vector2(Math.max(0.0001, Math.sin(a) * (0.78 - 0.13 * y)), y)); } return new T3.LatheGeometry(pts, 30); })();
+const egg = new T3.Mesh(eggGeo, skinMat(0));
 egg.castShadow = true; scene.add(egg);
+[2, 7, 9].forEach((i, k) => { const e = mesh(eggGeo, skinMat(i), (k - 1) * 1.9, 3.75, k === 1 ? 2.9 : 2.3, trailShop); e.scale.setScalar(0.72); });
+// Ribbon streaming behind the egg in the trail's colours.
+const ribbon = new T3.Mesh(new T3.CylinderGeometry(1, 0.35, 1, 18, 24, true).translate(0, -0.5, 0), new T3.ShaderMaterial({
+  uniforms: { time: { value: 0 }, c1: { value: new T3.Color() }, c2: { value: new T3.Color() }, c3: { value: new T3.Color() }, op: { value: 1 } },
+  vertexShader: 'uniform float time; varying float vT; varying float vU; void main(){ vT = -position.y; vU = uv.x; vec3 p = position; p.x += sin(vT * 7.0 - time * 11.0) * 0.55 * vT; p.z += cos(vT * 6.0 - time * 9.0) * 0.55 * vT; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }',
+  fragmentShader: 'uniform float time; uniform vec3 c1; uniform vec3 c2; uniform vec3 c3; uniform float op; varying float vT; varying float vU; void main(){ float b = fract(vU * 3.0 + vT * 1.6 - time * 1.4) * 3.0; vec3 c = mix(c1, c2, smoothstep(0.8, 1.0, b)); c = mix(c, c3, smoothstep(1.8, 2.0, b)); c = mix(c, c1, smoothstep(2.8, 3.0, b)); gl_FragColor = vec4(c, op * pow(1.0 - vT, 1.3) * 0.9);\n#include <colorspace_fragment>\n}',
+  transparent: true, depthWrite: false, side: T3.DoubleSide }));
+ribbon.visible = false; ribbon.frustumCulled = false; scene.add(ribbon);
+function applyTrail() { const t = TRAILS[S.trail], u = ribbon.material.uniforms; egg.material = skinMat(S.trail); u.c1.value.set(t.c[1]); u.c2.value.set(t.c[2]); u.c3.value.set(t.c[0]); }
+// Your best height, shown as a ring in the sky.
+const bestRing = new T3.Group(); scene.add(bestRing); bestRing.visible = false;
+mesh(new T3.TorusGeometry(7, 0.22, 10, 64), new T3.MeshBasicMaterial({ color: '#ffe04a' }), 0, 0, 0, bestRing).rotation.x = Math.PI / 2;
+const bestSign = makeSign(9); bestSign.obj.position.set(0, 2.2, 0); bestRing.add(bestSign.obj);
 
 // ---------- Pets in 3D ----------
 const petFaceCache = {};
@@ -478,14 +665,18 @@ function makePet3D(p) {
     st.position.set(0, 0.85, -0.22); st.castShadow = true; inner.add(st);
     const fp = new T3.Mesh(new T3.PlaneGeometry(0.7, 0.7), petFaceMat(p)); fp.position.set(0, 0.8, 0.24); inner.add(fp);
   } else {
-    const bodyM = new T3.Mesh(BOXG, [m, m, m, m, petFaceMat(p), m]);
+    const bodyM = new T3.Mesh(RBOX, [m, m, m, m, petFaceMat(p), m]);
     const bs = p.s === 'blob' ? [1.3, 0.95, 1.15] : p.s === 'bot' ? [1.15, 1.1, 1] : [1.2, 1, 1];
     bodyM.scale.set(bs[0], bs[1], bs[2]); bodyM.position.y = bs[1] / 2 + 0.05; bodyM.castShadow = true; inner.add(bodyM);
   }
-  if (p.s === 'bunny') { block(0.25, 0.8, 0.2, c, -0.3, 1.45, 0, inner); block(0.25, 0.8, 0.2, c, 0.3, 1.45, 0, inner); }
+  if (['cat', 'bunny', 'blob', 'bot', 'alien'].includes(p.s)) for (const sx of [-0.34, 0.34]) for (const sz of [-0.28, 0.3]) rblock(0.32, 0.3, 0.36, side, sx, 0.05, sz, inner);
+  if (p.s === 'cat') { const t = rblock(0.2, 0.75, 0.2, side, 0, 0.75, -0.62, inner); t.rotation.x = -0.5; }
+  if (p.s === 'bunny') mesh(new T3.SphereGeometry(0.22, 12, 8), '#ffffff', 0, 0.4, -0.58, inner);
+  if (p.s === 'dragon') { const t = mesh(new T3.ConeGeometry(0.26, 0.9, 8), side, 0, 0.4, -0.85, inner); t.rotation.x = -Math.PI / 2; }
+  if (p.s === 'bunny') { rblock(0.27, 0.85, 0.22, c, -0.3, 1.42, 0, inner); rblock(0.27, 0.85, 0.22, c, 0.3, 1.42, 0, inner); }
   if (p.s === 'cat') for (const sx of [-0.38, 0.38]) { const e = new T3.Mesh(new T3.ConeGeometry(0.24, 0.45, 4), m); e.position.set(sx, 1.25, 0); e.rotation.y = Math.PI / 4; e.castShadow = true; inner.add(e); }
-  if (p.s === 'bird' || p.s === 'dragon') for (const sx of [-1, 1]) { const w = new T3.Group(); w.position.set(sx * 0.6, 0.75, 0); inner.add(w); block(0.7, 0.15, 0.6, side, sx * 0.35, 0, 0, w); wings.push(w); }
-  if (p.s === 'bird') block(0.32, 0.2, 0.3, '#ff9a1f', 0, 0.45, 0.6, inner);
+  if (p.s === 'bird' || p.s === 'dragon') for (const sx of [-1, 1]) { const w = new T3.Group(); w.position.set(sx * 0.6, 0.75, 0); inner.add(w); rblock(0.8, 0.2, 0.65, side, sx * 0.35, 0, 0, w); wings.push(w); }
+  if (p.s === 'bird') rblock(0.32, 0.2, 0.3, '#ff9a1f', 0, 0.45, 0.6, inner);
   if (p.s === 'fish') { block(0.15, 0.7, 0.5, side, 0, 0.55, -0.7, inner); block(0.12, 0.35, 0.45, side, 0, 1.15, 0, inner); }
   if (p.s === 'alien') for (const sx of [-0.3, 0.3]) { block(0.07, 0.5, 0.07, '#222222', sx, 1.25, 0, inner); block(0.24, 0.24, 0.24, mat('#fff07a', { emissive: '#887700' }), sx, 1.55, 0, inner); }
   if (p.s === 'bot') { block(0.08, 0.45, 0.08, '#222222', 0, 1.35, 0, inner); block(0.26, 0.26, 0.26, mat('#ff5d3a', { emissive: '#661100' }), 0, 1.62, 0, inner); }
@@ -499,21 +690,55 @@ function makePet3D(p) {
   g.userData = { inner, wings, flies: p.s === 'bird' || p.s === 'dragon' || p.s === 'star' || p.s === 'fish' };
   return g;
 }
-let followers = [], followKey = '';
+// Every pet that earns coins lives in the pen. When you have two or more, the best one walks with you.
+let followers = [];
+const penSpot = () => [(Math.random() * 2 - 1) * (PEN.x - 2.5), PEN.z0 + 2.5 + Math.random() * (PEN.z1 - PEN.z0 - 5)];
 function syncFollowers() {
-  const want = TEAM.join(',');
-  if (followKey === want) return;
-  followKey = want;
   const old = followers.slice();
   followers = TEAM.map(id => {
     const i = old.findIndex(f => f.id === id);
     if (i >= 0) return old.splice(i, 1)[0];
-    const m = makePet3D(PETS[id]);
-    m.position.set(hero.position.x + (Math.random() - 0.5) * 4, 0, hero.position.z + (Math.random() - 0.5) * 4); scene.add(m);
-    m.scale.setScalar(0.01);
-    return { id, m, ph: Math.random() * 6, pop: 0 };
+    const m = makePet3D(PETS[id]), [x, z] = penSpot(), sign = makeSign(3.6);
+    m.position.set(x, 0, z); m.scale.setScalar(0.01); scene.add(m);
+    sign.obj.position.y = PETS[id].r >= 4 || PETS[id].s === 'bunny' || PETS[id].s === 'bot' ? 2.9 : 2.3; m.add(sign.obj);
+    return { id, m, sign, x, z, dir: 0, wait: Math.random() * 3, ph: Math.random() * 6, pop: 0, size: 1.3 + PETS[id].r * 0.12 };
   });
-  for (const f of old) scene.remove(f.m);
+  for (const f of old) { scene.remove(f.m); f.sign.dispose(); }
+  for (const f of followers) { const p = PETS[f.id]; f.sign.set([[RAR[p.r].n, shade(RAR[p.r].c, 0.25), 40], [p.n, '#ffffff', 50], [`+${fmt(p.inc * coinMult())}/s`, '#8dff6a', 48]]); }
+  penSign.set([['PET PEN', '#ffffff', 74], [`${TEAM.length}/${slots()} pets · +${fmt(INC)}/s`, '#8dff6a', 40]]);
+}
+function stepPets(dt, moving) {
+  followers.forEach((f, i) => {
+    const ud = f.m.userData, P = f.m.position; let hop;
+    if (f.hold) { hop = Math.abs(Math.sin(time * 5)) * 0.8; f.dir = camState.yaw; }
+    else if (i === 0 && followers.length > 1) { // companion
+      const ang = facing + Math.PI - 0.5, tx = hero.position.x + Math.sin(ang) * 4, tz = hero.position.z + Math.cos(ang) * 4;
+      P.x += (tx - P.x) * damp(5, dt); P.z += (tz - P.z) * damp(5, dt);
+      hop = moving ? Math.abs(Math.sin(time * 9 + f.ph)) * 0.9 : Math.abs(Math.sin(time * 2.5 + f.ph)) * 0.2;
+      f.dir = moving ? facing : Math.atan2(hero.position.x - P.x, hero.position.z - P.z);
+    } else { // wander in the pen; run home if outside it
+      const dx = f.x - P.x, dz = f.z - P.z, d = Math.hypot(dx, dz), home = inPen(P.x, P.z), sp = (home ? 2.6 : 20) * dt;
+      if (f.wait > 0 && home) { f.wait -= dt; hop = Math.abs(Math.sin(time * 2 + f.ph)) * 0.12; }
+      else if (d < sp + 0.05) { [f.x, f.z] = penSpot(); f.wait = 1 + Math.random() * 4; hop = 0; }
+      else { P.x += dx / d * sp; P.z += dz / d * sp; f.dir = Math.atan2(dx, dz); hop = Math.abs(Math.sin(time * 8 + f.ph)) * (home ? 0.4 : 2.2); }
+      if (f.wait > 0) f.dir += clamp(-f.dir, -1, 1) * damp(3, dt); // turn to face the gate while resting
+    }
+    P.y = (ud.flies ? 1.5 + Math.sin(time * 3 + f.ph) * 0.3 : 0.12) + hop;
+    let turn = (f.dir - f.m.rotation.y) % (Math.PI * 2); if (turn > Math.PI) turn -= Math.PI * 2; if (turn < -Math.PI) turn += Math.PI * 2;
+    f.m.rotation.y += turn * damp(8, dt);
+    if (f.pop < 1) { f.pop = Math.min(1, f.pop + dt * 2.5); const k = f.pop, e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2; f.m.scale.setScalar(Math.max(0.01, e) * f.size); }
+    ud.wings.forEach((w, j) => { w.rotation.z = Math.sin(time * 14 + f.ph) * 0.6 * (j ? -1 : 1); });
+  });
+}
+// Text and colour of the bar stand and buy pads.
+function updateSigns() {
+  const l = S.up.db, next = DB[l + 1];
+  barSign.set(next ? [['NEXT BAR', '#7af0ff', 40], [next[0], '#ffffff', 76], [`+${fmt(next[1] * liftMult())} per lift`, '#ffe04a', 50]] : [['BEST BAR', '#7af0ff', 40], [DB[l][0], '#ffffff', 76], [`+${fmt(gain())} per lift`, '#ffe04a', 50]]);
+  for (const b of BUYPADS) {
+    const lv = S.up[b.k], max = lv >= UP[b.k].max, ok = canBuy(b.k);
+    b.sign.set([[b.k === 'db' ? 'BUY BAR' : max ? 'PEN FULL SIZE' : `PEN ${slots()} → ${slots() + 1}`, '#ffffff', 52], [max ? 'MAX' : fmt(UP[b.k].cost(lv)) + ' coins', max ? '#ffe04a' : ok ? '#8dff6a' : '#ff9a9a', 62]]);
+    b.top.material.color.set(max ? '#ffd23a' : ok ? '#4fd84a' : '#8a90a8');
+  }
 }
 
 // ---------- Effects ----------
@@ -703,6 +928,7 @@ hatchBeam.position.set(LAUNCH.x, 35, LAUNCH.z); hatchBeam.visible = false; scene
 const hatchRays = new T3.Sprite(new T3.SpriteMaterial({ map: raysTex, color: '#ffffff', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false }));
 hatchRays.position.set(LAUNCH.x, 2.4, LAUNCH.z); hatchRays.scale.setScalar(12); scene.add(hatchRays);
 let beamLevel = 0, beamWant = 0;
+const LAND = LAUNCH.clone(); // where the egg comes down: just in front of you
 const rbBeam = new T3.Mesh(new T3.CylinderGeometry(2.4, 3, 80, 20, 1, true), new T3.MeshBasicMaterial({ map: beamTex, color: '#ffd23a', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide }));
 rbBeam.visible = false; scene.add(rbBeam);
 function stepHatchFx(dt) {
@@ -712,7 +938,7 @@ function stepHatchFx(dt) {
   const pulse = 1 + Math.sin(time * 6) * 0.06; hatchBeam.scale.set(pulse, 1, pulse);
   hatchRays.material.opacity = beamLevel * 0.9; hatchRays.material.rotation += dt * 0.6;
   if (beamLevel > 0.3 && Math.random() < dt * 40) {
-    emit(sparks, { x: LAUNCH.x + rnd(2.5), y: 1 + Math.random() * 2, z: LAUNCH.z + rnd(2.5), vy: 6 + Math.random() * 8, life: 1.4, size: 0.6, size1: 0, color: hatchBeam.material.color.getHexString ? '#' + hatchBeam.material.color.getHexString() : '#fff', drag: 0.5 });
+    emit(sparks, { x: LAND.x + rnd(2.5), y: 1 + Math.random() * 2, z: LAND.z + rnd(2.5), vy: 6 + Math.random() * 8, life: 1.4, size: 0.6, size1: 0, color: hatchBeam.material.color.getHexString ? '#' + hatchBeam.material.color.getHexString() : '#fff', drag: 0.5 });
   }
 }
 // Glows on the world.
@@ -736,6 +962,7 @@ function stepAmbient(dt, moving) {
   if (Math.random() < dt * 14) { const a = Math.random() * Math.PI * 2, r = Math.random() * 3.3; emit(sparks, { x: LIFT_PAD.x + Math.cos(a) * r, y: 0.4, z: LIFT_PAD.z + Math.sin(a) * r, vy: 2 + Math.random() * 3, life: 1.6, size: 0.45, size1: 0, color: '#ffe04a' }); }
   if (Math.random() < dt * 18) { const a = Math.random() * Math.PI * 2, r = Math.random() * 2.6; emit(sparks, { x: LAUNCH.x + Math.cos(a) * r, y: 1, z: LAUNCH.z + Math.sin(a) * r, vy: 4 + Math.random() * 6, life: 2, size: 0.5, size1: 0, color: Math.random() < 0.5 ? '#ffd23a' : '#ff8a1f' }); }
   if (Math.random() < dt * 6) { const a = Math.random() * Math.PI * 2, r = Math.random() * 2.2; emit(sparks, { x: SHOP.x + Math.cos(a) * r, y: 0.3, z: SHOP.z + 3.8 + Math.sin(a) * r, vy: 1.5 + Math.random() * 2, life: 1.4, size: 0.4, size1: 0, color: '#7cea5c' }); }
+  if (Math.random() < dt * 6) { const a = Math.random() * Math.PI * 2, r = Math.random() * 2.2; emit(sparks, { x: TRAILSHOP.x + Math.cos(a) * r, y: 0.3, z: TRAILSHOP.z + 5.2 + Math.sin(a) * r, vy: 1.5 + Math.random() * 2, life: 1.4, size: 0.4, size1: 0, color: '#ff9ad5' }); }
   // Floating sparkles around the player.
   if (Math.random() < dt * 5) emit(sparks, { x: hero.position.x + rnd(22), y: 1 + Math.random() * 8, z: hero.position.z + rnd(22), vx: rnd(0.4), vy: 0.3, vz: rnd(0.4), life: 3.5, size: 0.3, size1: 0.3, color: '#fffbe0', alpha: 0.8 });
   // Footstep dust and landing puff.
@@ -750,7 +977,8 @@ function stepAmbient(dt, moving) {
     f.coinT = (f.coinT ?? i * 0.4) - dt;
     if (f.coinT <= 0) {
       f.coinT = 2.4 + Math.random() * 0.6;
-      emit(pops, { x: f.m.position.x, y: f.m.position.y + 1.2, z: f.m.position.z, vx: rnd(3), vy: 8, vz: rnd(3), life: 1.6, size: 0.7, size1: 0.5, color: '#ffc21a', home: heroChest });
+      const near = Math.hypot(f.m.position.x - hero.position.x, f.m.position.z - hero.position.z) < 24; // coins fly to you when you are close
+      emit(pops, { x: f.m.position.x, y: f.m.position.y + 1.2, z: f.m.position.z, vx: rnd(3), vy: 8, vz: rnd(3), life: near ? 1.6 : 0.9, g: near ? 0 : 18, size: 0.7, size1: 0.5, color: '#ffc21a', home: near ? heroChest : null });
     }
   });
 }
@@ -760,14 +988,20 @@ function updateVfx(dt, moving, flying) {
   stepAmbient(dt, moving);
   // Egg trail and glow.
   if (flying && T.ph !== 'peak') {
-    const n = Math.ceil(dt * 120), cols = T.grade === 2 ? ['#ff5d5d', '#ffb52e', '#ffe04a', '#7cea5c', '#4fc3ff', '#b04aff'] : ['#ffe04a', '#ff8a1f', '#fff4b0'];
+    const n = Math.ceil(dt * 120), cols = T.grade === 2 ? [...TRAILS[S.trail].c, ...RAINBOW] : TRAILS[S.trail].c;
     for (let i = 0; i < n; i++) emit(sparks, { x: egg.position.x + rnd(0.4), y: egg.position.y + rnd(0.4), z: egg.position.z + rnd(0.4), vx: rnd(1.5), vy: T.ph === 'up' ? -4 : 4, vz: rnd(1.5), life: 0.7, size: 1.3, size1: 0, color: cols[(Math.random() * cols.length) | 0], drag: 1 });
   }
   eggGlow.position.copy(egg.position); eggGlow.visible = egg.visible;
-  eggGlow.scale.setScalar((flying ? 6 : 3.6) + Math.sin(time * 5) * 0.4);
+  eggGlow.material.color.set(flying ? TRAILS[S.trail].c[1] : '#ffe7a0');
+  eggGlow.scale.setScalar((flying ? 9 : 3.6) + Math.sin(time * 5) * 0.4);
   padGlow.material.opacity = 0.35 + Math.sin(time * 3) * 0.12;
   liftGlow.material.opacity = 0.25 + Math.sin(time * 2.4 + 1) * 0.1;
   const speed = flying ? (T.ph === 'up' ? clamp(1 - T.t / T.d, 0, 1) * 1.2 : T.ph === 'down' ? clamp(T.t / 1.3, 0, 1) : 0) * T.fast : 0;
+  // Ribbon: streams below the egg on the way up and above it on the way down
+  const ru = ribbon.material.uniforms; ru.time.value = time;
+  ru.op.value += ((flying && T.ph !== 'peak' ? 1 : 0) - ru.op.value) * damp(6, dt);
+  ribbon.visible = ru.op.value > 0.02 && flying;
+  if (ribbon.visible) { const w = T.ph === 'peak' ? 0.8 : 1.15; ribbon.position.copy(egg.position); ribbon.scale.set(w, (7 + speed * 9) * (T.ph === 'down' ? -1 : 1), w); }
   stepSpeedLines(dt, flying && T.ph !== 'peak', T && T.ph === 'down' ? -1 : 1, speed);
   $('vignette').style.opacity = String(flying ? 0.5 + speed * 0.5 : 0);
   const fovBase = W / H < 0.75 ? 72 : 60, fov = fovBase + speed * 12;
@@ -840,6 +1074,11 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 
 // ---------- Player ----------
 let vy = 0, facing = 0, walkPh = 0, walkAmt = 0, liftAnim = 0, autoPhase = 0, autoAcc = 0, inShop = false;
+// Distance to the nearest fence of the pen (the gate gap counts as open).
+function wallDist(x, z) {
+  const seg = (ax, az, bx, bz) => Math.hypot(Math.max(ax - x, 0, x - bx), Math.max(az - z, 0, z - bz)), { x: w, z0, z1 } = PEN;
+  return Math.min(seg(-w, z0, w, z0), seg(-w, z0, -w, z1), seg(w, z0, w, z1), seg(-w, z1, -3.4, z1), seg(3.4, z1, w, z1));
+}
 const onPad = (pt, r = 3.4) => Math.hypot(hero.position.x - pt.x, hero.position.z - pt.z) < r;
 function jump() { if (paused || !ready || T || hero.position.y > 0.01) return; vy = 22; sfx.jump(); }
 function onTap() { if (T && T.ph === 'aim') lockAim(); else if (T && ['up', 'peak', 'down'].includes(T.ph)) T.fast = 3; }
@@ -854,12 +1093,28 @@ function throwPressed() {
   if (!onPad(LAUNCH)) { autoTarget = LAUNCH.clone(); showToast('Walking to the launch pad…', 1500); return; }
   startAim();
 }
+const setMode = m => { document.body.className = m; }; // '', 'aim', 'fly' or 'busy': decides which controls show
 function startAim() {
   autoTarget = null;
-  T = { ph: 'aim', t: 0 };
-  facing = camState.yaw + Math.PI; // face away from the camera so the throw reads clearly
-  sfx.aim(); $('meter').classList.add('on'); $('toast').classList.remove('on');
+  hero.position.set(LAUNCH.x, 0, LAUNCH.z); vy = 0;
+  joy.id = null; joy.x = joy.y = 0; $('knob').style.transform = '';
+  T = { ph: 'aim', t: 0, best0: S.best };
+  facing = camState.yaw - 0.3; // turn to face the camera, holding the egg
+  LAND.set(LAUNCH.x + Math.sin(camState.yaw) * 3.6, 0, LAUNCH.z + Math.cos(camState.yaw) * 3.6);
+  hatchBeam.position.set(LAND.x, 35, LAND.z); hatchRays.position.set(LAND.x, 2.4, LAND.z);
+  bestRing.position.set(LAUNCH.x, WY(lg(S.best)), LAUNCH.z);
+  if (S.best > 0) bestSign.set([['YOUR BEST', '#ffe04a', 56], [fmtM(S.best), '#ffffff', 64]]);
+  $('ladBest').style.display = S.best > 0 ? 'block' : 'none'; $('ladBest').style.bottom = ladderPos(S.best) * 100 + '%';
+  $('luck').textContent = `Luck Lv ${S.up.luck} · Trail ×${TRAILS[S.trail].m}`;
+  sfx.aim(); setMode('aim'); $('toast').classList.remove('on');
   updateButtons();
+}
+// 0..1 position on the ladder: every place gets the same amount of room.
+function ladderPos(h) {
+  const z = zoneOf(h), n = ZONES.length - 1;
+  if (z >= n) return 1;
+  const a = lg(ZONES[z].h), b = lg(ZONES[z + 1].h);
+  return (z + clamp((lg(h) - a) / (b - a), 0, 1)) / n;
 }
 function needleAt(t) { return 0.5 - 0.5 * Math.cos(t * Math.PI * 1.6); }
 function lockAim() {
@@ -867,10 +1122,10 @@ function lockAim() {
   let mult, grade;
   if (q >= 0.9) { mult = 1.25; grade = 2; showBanner('PERFECT!', '#ffe04a', '+25% height'); S.perfect++; }
   else if (q >= 0.7) { mult = 1.1; grade = 1; showBanner('GREAT!', '#7cea5c', '+10% height'); }
-  else { mult = 0.55 + 0.45 * q / 0.7; grade = 0; showBanner('OK', '#ffffff', 'Stop at the top for PERFECT'); }
-  $('meter').classList.remove('on');
+  else { mult = 0.55 + 0.45 * q / 0.7; grade = 0; showBanner('OK', '#ffffff', 'Stop at the star for PERFECT'); }
+  setMode('fly');
   const h = Math.max(1, Math.round(predH() * mult * (0.95 + Math.random() * 0.1)));
-  T = { ph: 'raise', t: 0, h, z: zoneOf(h), d: 1.6 + 0.4 * lg(h), fast: 1, alt: 0, grade };
+  T = { ph: 'raise', t: 0, h, z: zoneOf(h), d: 1.6 + 0.4 * lg(h), fast: 1, alt: 0, grade, best0: T.best0 };
   sfx.throw(grade);
   updateButtons();
 }
@@ -880,7 +1135,6 @@ function nextPhase() {
   const order = ['raise', 'up', 'peak', 'down', 'hatch', 'card'];
   T.ph = order[order.indexOf(T.ph) + 1]; T.t = 0;
   if (T.ph === 'up') {
-    $('alt').style.display = 'block';
     const base = tmpV.copy(LAUNCH).setY(1);
     shock(base, T.grade === 2 ? '#ffe04a' : '#ff8a1f', 14, 0.7); shock(base, '#ffffff', 8, 0.45);
     debrisBurst(base, 24, ['#3a3f4b', '#ffd23a', '#5cc449'], 16, 0.4); dustPuff(LAUNCH, 18, 1.6);
@@ -893,8 +1147,8 @@ function nextPhase() {
     shock(egg.position, '#ffffff', 10, 0.7, true);
   }
   if (T.ph === 'hatch') {
-    sfx.land(); $('alt').style.display = 'none';
-    shock(tmpV.copy(LAUNCH).setY(1), '#ffffff', 12, 0.6); dustPuff(LAUNCH, 24, 1.8); debrisBurst(tmpV.copy(LAUNCH).setY(1.5), 16, ['#3a3f4b', '#ffd23a'], 12, 0.35);
+    sfx.land(); setMode('busy');
+    shock(tmpV.copy(LAND).setY(1), '#ffffff', 12, 0.6); dustPuff(LAND, 24, 1.8); debrisBurst(tmpV.copy(LAND).setY(1.5), 16, ['#3a3f4b', '#ffd23a'], 12, 0.35);
     addShake(0.7);
   }
   if (T.ph === 'card') finishThrow();
@@ -916,7 +1170,7 @@ function finishThrow() {
   hatchBeam.material.color.set(fx[0]); hatchRays.material.color.set(fx[0]); beamWant = 1;
   flashScreen(p.r >= 2 ? fx[0] : '#ffffff', p.r >= 2 ? 0.85 : 0.7);
   addShake(0.25 + p.r * 0.2);
-  const f = followers.find(x => x.id === p.id); if (f) f.m.position.set(LAUNCH.x, 1, LAUNCH.z); // the new pet pops out of the egg
+  const f = followers.find(x => x.id === p.id); if (f) { f.m.position.set(LAND.x, 1, LAND.z); f.hold = true; f.pop = 0; } // the new pet pops out of the egg
   saveGame();
   if (S.best > oldBest && YT) ytCall(() => YT.engagement.sendScore({ value: Math.floor(S.best) }).catch(() => {}));
   const newBest = T.h > oldBest && S.throws > 1;
@@ -938,21 +1192,32 @@ function lift() {
   if (onLift) shock(tmpV.copy(hero.position).setY(0.35), '#ffe04a', 4.5, 0.4);
   saveSoon();
 }
+const canTrail = i => !S.trails.includes(i) && S.coins >= TRAILS[i].cost;
+function pickTrail(i) { // buy it, or equip it if you already own it
+  if (!S.trails.includes(i)) {
+    if (!canTrail(i)) { sfx.no(); return; }
+    S.coins -= TRAILS[i].cost; S.trails.push(i); sfx.buy();
+  } else tone(660, 0.1, 'triangle', 0.06);
+  S.trail = i; applyTrail(); saveGame();
+  sparkBurst(heroChest, 30, TRAILS[i].c, 12, { up: true, size: 0.7, g: 18, sys: pops });
+  renderSheet(); updateButtons(); updateHud();
+}
 function canBuy(k) { const l = S.up[k]; return l < UP[k].max && S.coins >= UP[k].cost(l); }
 function buy(k) {
   if (!canBuy(k)) { sfx.no(); return; }
   S.coins -= UP[k].cost(S.up[k]); S.up[k]++;
-  refreshTeam(); sfx.buy(); saveGame(); applyBarbellColor();
+  refreshTeam(); sfx.buy(); saveGame(); applyBar();
   sparkBurst(heroChest, 30, ['#7cea5c', '#ffe04a', '#4fc3ff'], 12, { up: true, size: 0.7, g: 18, sys: pops }); shock(tmpV.copy(hero.position).setY(0.3), '#7cea5c', 6, 0.6);
   renderSheet(); updateButtons(); updateHud();
 }
+let pendingCard = null;
 function rebirth() {
   if (T || cardOpen || S.strength < rebirthReq()) { sfx.no(); return; }
   S.rebirths++;
   S.coins = 0; S.strength = 0;
   for (const k of ['db', 'auto', 'arm', 'magnet']) S.up[k] = 0;
   closeSheet();
-  applyBarbellColor(); refreshTeam();
+  applyBar(); refreshTeam();
   // Big effect on the player
   const c = rbColor();
   heroChest.set(hero.position.x, hero.position.y + 3, hero.position.z);
@@ -964,15 +1229,10 @@ function rebirth() {
   showBanner('REBIRTH ' + S.rebirths + '!', '#ffe04a', `Strength ×${rbStrMult()} · Coins ×${rbCoinMult().toFixed(1)}`);
   updateHalo();
   const reward = PETS.find(p => p.rb === S.rebirths);
+  if (reward) pendingCard = { at: time + 1.3, p: reward, isNew: addPet(reward) }; // the pet is saved right away; only its card waits
   saveGame();
-  if (reward) setTimeout(() => {
-    if (cardOpen) return;
-    const isNew = addPet(reward); saveGame();
-    showCard(reward, isNew, 0, `Rebirth ${reward.rb} reward`);
-  }, 1300);
   updateHud();
 }
-function applyBarbellColor() { barMat.color.set(DB[S.up.db][2]); rackPlates.forEach((p, i) => { p.material = mat(DB[Math.min(i, S.up.db)][2]); }); }
 
 // ---------- UI ----------
 const ui = { coins: $('coins'), rate: $('rate'), str: $('str'), best: $('best'), liftsub: $('liftsub'), throwlbl: $('throwlbl'), throwsub: $('throwsub'),
@@ -982,8 +1242,8 @@ function updateButtons() {
   const aiming = !!T && T.ph === 'aim', busy = !!T && !aiming, atPad = onPad(LAUNCH);
   ui.throw.disabled = busy || !ready;
   ui.throw.className = 'big chunk ' + (atPad || aiming ? 'orange' : 'gray');
-  ui.throwlbl.textContent = aiming ? 'TAP!' : 'THROW!';
-  ui.throwsub.textContent = aiming ? 'Stop at the top!' : busy ? 'Egg in flight…' : atPad ? `~${fmtM(predH())}` : 'Go to pad';
+  ui.throwlbl.textContent = aiming ? 'TAP TO LAUNCH!' : 'THROW!';
+  ui.throwsub.textContent = aiming ? 'Fill the rocket to the star' : busy ? 'Egg in flight…' : atPad ? `~${fmtM(predH())}` : 'Go to pad';
   const x2 = onPad(LIFT_PAD, 3.8);
   ui.liftsub.textContent = aiming ? 'Stop meter' : busy ? 'Speed up' : `+${fmt(gain() * (x2 ? 2 : 1))}${x2 ? ' (×2)' : ''}`;
   ui.jump.disabled = !!T;
@@ -1002,11 +1262,12 @@ function updateHud() {
     ui.goaltxt.textContent = S.done ? 'Every pet found!' : 'Edge of the Universe!';
     ui.goalfill.style.width = '100%';
   }
-  ui.upDot.classList.toggle('on', Object.keys(UP).some(canBuy));
+  ui.upDot.classList.toggle('on', Object.keys(UP).some(canBuy) || TRAILS.some((t, i) => canTrail(i)));
   ui.petDot.classList.toggle('on', S.dex.length > seenDex);
   $('rbDot').classList.toggle('on', S.strength >= rebirthReq());
   if (!T) updateButtons();
-  if (sheetMode === 'up') refreshBuyButtons();
+  updateSigns();
+  if (sheetMode === 'up' || sheetMode === 'tr') refreshBuyButtons();
   if (sheetMode === 'rb' && (S.strength >= rebirthReq()) !== !$('rbGo').disabled) renderSheet();
 }
 function upDesc(k, l) {
@@ -1014,7 +1275,7 @@ function upDesc(k, l) {
     case 'db': return `${DB[l][0]} barbell: +${fmt(DB[l][1])} per lift` + (l < UP.db.max ? ` → ${DB[l + 1][0]}: +${fmt(DB[l + 1][1])}` : '');
     case 'auto': return l ? `${l} free lift${l > 1 ? 's' : ''} every second` : 'Lifts for you, even when you are not tapping';
     case 'arm': return `Throws ×${(1.3 ** l).toFixed(2)} higher` + (l < UP.arm.max ? ` → ×${(1.3 ** (l + 1)).toFixed(2)}` : '');
-    case 'slots': return `${3 + l} pets follow you and earn coins`;
+    case 'slots': return `Your pen has room for ${3 + l} earning pets`;
     case 'luck': { const w = rarWeights(); return `${((1 - w[0] / w.reduce((a, b) => a + b, 0)) * 100).toFixed(1)}% chance of Rare or better`; }
     case 'magnet': return `Coins ×${(1.25 ** l).toFixed(2)}` + (l < UP.magnet.max ? ` → ×${(1.25 ** (l + 1)).toFixed(2)}` : '');
   }
@@ -1023,7 +1284,21 @@ function upDesc(k, l) {
 function renderSheet() {
   if (!sheetMode) return;
   const list = $('sheetList'), headEl = $('sheetHead');
-  if (sheetMode === 'up') {
+  const shopTab = sheetMode === 'up' || sheetMode === 'tr';
+  $('tabs').style.display = shopTab ? 'grid' : 'none';
+  $('tabUp').className = 'chunk ' + (sheetMode === 'up' ? 'green' : 'gray'); $('tabTr').className = 'chunk ' + (sheetMode === 'tr' ? 'blue' : 'gray');
+  list.classList.toggle('stars', sheetMode === 'tr');
+  if (sheetMode === 'tr') {
+    headEl.className = 'wh blue';
+    $('sheetTitle').textContent = 'Egg Trails';
+    $('sheetSub').textContent = `You have ${fmt(S.coins)} coins`;
+    list.innerHTML = '<p class="tip">A trail repaints your egg and makes every lift stronger. You keep trails after a rebirth.</p><div class="tgrid">' + TRAILS.map((t, i) => {
+      const own = S.trails.includes(i), on = S.trail === i;
+      return `<div class="tcard${on ? ' on' : ''}"><canvas width="280" height="220" data-a="${i}"></canvas><b class="ol">${t.n}</b><i class="ol" style="color:${shade(RAR[t.r].c, 0.25)}">${RAR[t.r].n}</i>
+        <span class="mul">×${t.m} strength</span><button class="tbuy chunk ${on ? 'gray' : own ? 'blue' : 'green'}" data-t="${i}" ${on || (!own && !canTrail(i)) ? 'disabled' : ''}><span class="ol">${on ? 'Equipped' : own ? 'Equip' : fmt(t.cost)}</span></button></div>`;
+    }).join('') + '</div>';
+    list.querySelectorAll('canvas[data-a]').forEach(c => drawTrailArt(c.getContext('2d'), 280, 220, +c.dataset.a));
+  } else if (sheetMode === 'up') {
     headEl.className = 'wh green';
     $('sheetTitle').textContent = 'Shop';
     $('sheetSub').textContent = `You have ${fmt(S.coins)} coins`;
@@ -1041,7 +1316,7 @@ function renderSheet() {
         <div class="track"><div class="fill" style="width:${clamp(S.strength / need, 0, 1) * 100}%"></div></div>${fmt(S.strength)} / ${fmt(need)}</div>
       <div class="rbinfo">After rebirth ${r + 1}:<br>💪 Strength per lift <b>×${rbStrMult(r)} → ×${rbStrMult(r + 1)}</b><br>🪙 Coins <b>×${rbCoinMult(r).toFixed(1)} → ×${rbCoinMult(r + 1).toFixed(1)}</b>
         ${next ? `<br>🥚 ${next.rb === r + 1 ? 'Free pet now' : `Free pet at rebirth ${next.rb}`}: <b>${next.n}</b> (+${fmt(next.inc * rbCoinMult(r + 1))}/s)` : ''}</div>
-      <div class="rbinfo">Resets: coins, strength, Barbell, Auto lift, Rocket arm, Coin magnet.<br>Keeps: all pets, Pet slots, Lucky eggs, best height.</div>
+      <div class="rbinfo">Resets: coins, strength, Barbell, Auto lift, Rocket arm, Coin magnet.<br>Keeps: all pets, trails, Pen slots, Lucky eggs, best height.</div>
       <button id="rbGo" class="rbgo chunk ${can ? 'red' : 'gray'}" ${can ? '' : 'disabled'}><span class="ol">${can ? 'REBIRTH!' : 'Keep training'}</span></button>`;
   } else {
     seenDex = S.dex.length;
@@ -1055,9 +1330,9 @@ function renderSheet() {
         ? `<b>${p.n}</b><i style="color:${RAR[p.r].c}">${RAR[p.r].n}</i>${extra}${counts[id] > 1 ? `<span class="n">×${counts[id]}</span>` : ''}`
         : `<b class="lock">???</b>${extra}`}</div>`;
     };
-    let html = `<h4>Following you <span>${TEAM.length}/${slots()} slots</span></h4>`;
+    let html = `<h4>In your pen <span>${TEAM.length}/${slots()} slots</span></h4>`;
     html += TEAM.length ? `<div class="grid">${TEAM.map(id => cell(id, `<i>+${fmt(PETS[id].inc * coinMult())}/s</i>`)).join('')}</div>`
-      : '<p style="margin:4px;font:700 14px system-ui;color:#3d4260">Throw your egg from the launch pad to hatch your first pet. Your best pets follow you automatically.</p>';
+      : '<p style="margin:4px;font:700 14px system-ui;color:#3d4260">Throw your egg from the launch pad to hatch your first pet. Your best pets move into the pen automatically.</p>';
     const reach = zoneOf(S.best);
     ZONES.forEach((z, zi) => {
       html += `<h4>${z.n} <span>${zi <= reach ? `${PETS.filter(p => p.z === zi && S.dex.includes(p.id)).length}/${PER_ZONE} found` : `Throw ${fmtM(z.h)} to unlock`}</span></h4>`;
@@ -1070,7 +1345,26 @@ function renderSheet() {
     list.querySelectorAll('canvas[data-p]').forEach(c => drawPet2D(c.getContext('2d'), PETS[+c.dataset.p], 54, 66, 30, { sil: c.dataset.sil === '1' }));
   }
 }
+// Shop picture: the egg in its skin with the trail streaming behind it.
+function drawTrailArt(c, w, h, i) {
+  const t = TRAILS[i], ex = w * 0.64, ey = h * 0.4;
+  c.lineCap = 'round';
+  for (let k = 0; k < 3; k++) {
+    const g = c.createLinearGradient(0, h, ex, ey); g.addColorStop(0, t.c[(k + 1) % 3] + '00'); g.addColorStop(1, t.c[(k + 1) % 3]);
+    c.strokeStyle = g; c.lineWidth = 25;
+    c.beginPath();
+    for (let q = 0; q <= 1.001; q += 0.05) { const o = (k - 1) * 23 + Math.sin(q * 8 + 1) * 11 * (1 - q); c.lineTo(ex - (1 - q) * w * 0.62 + o * 0.6, ey + (1 - q) * h * 0.62 + o * 0.75); }
+    c.stroke();
+  }
+  c.save(); c.translate(ex, ey); c.rotate(0.55);
+  c.beginPath(); c.moveTo(0, -76); c.bezierCurveTo(38, -76, 60, -18, 60, 16); c.bezierCurveTo(60, 50, 34, 72, 0, 72); c.bezierCurveTo(-34, 72, -60, 50, -60, 16); c.bezierCurveTo(-60, -18, -38, -76, 0, -76); c.closePath();
+  c.save(); c.clip(); c.drawImage(skinOf(i), 0, 0, 190, 256, -60, -78, 120, 154);
+  const sh = c.createRadialGradient(-20, -26, 8, 0, 0, 90); sh.addColorStop(0, 'rgba(255,255,255,.45)'); sh.addColorStop(0.35, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(10,5,40,.5)');
+  c.fillStyle = sh; c.fillRect(-80, -90, 160, 180); c.restore();
+  c.lineWidth = 6; c.strokeStyle = '#111'; c.stroke(); c.restore();
+}
 function refreshBuyButtons() {
+  document.querySelectorAll('.tbuy').forEach(b => { const i = +b.dataset.t; b.disabled = i === S.trail || (!S.trails.includes(i) && !canTrail(i)); });
   $('sheetSub').textContent = `You have ${fmt(S.coins)} coins`;
   document.querySelectorAll('.buy').forEach(b => { b.disabled = S.up[b.dataset.k] >= UP[b.dataset.k].max || !canBuy(b.dataset.k); });
 }
@@ -1090,23 +1384,25 @@ function showCard(p, isNew, bonus, oddsText) {
   $('cardOdds').textContent = oddsText;
   $('cardInc').textContent = `+${fmt(p.inc * coinMult())} coins/s`;
   $('cardSub').textContent = (bonus ? `Index bonus: +${fmt(bonus)} coins! ` : '') +
-    (TEAM.includes(p.id) ? `Now following you · team earns ${fmt(INC)}/s` : 'Your team already has stronger pets');
+    (TEAM.includes(p.id) ? `Now in your pen · pets earn ${fmt(INC)}/s` : 'Your pen is full of stronger pets');
   $('cardwrap').classList.add('on');
   $('collect').focus();
 }
 function collect() {
   if (!cardOpen) return;
   cardOpen = false; $('cardwrap').classList.remove('on'); beamWant = 0;
-  T = null; updateButtons(); updateHud();
+  T = null; setMode(''); followers.forEach(f => { f.hold = false; }); updateButtons(); updateHud();
   if (S.dex.length === PETS.length && !S.done) {
     S.done = true; saveGame();
     showToast(`You found all ${PETS.length} pets! That is every pet in the game. Keep rebirthing to grow even stronger.`, 5000);
-  } else if (S.throws === 1) showToast('Your pet follows you and earns coins every second. Spend them at the Shop!', 3800);
+  } else if (S.throws === 1) showToast('Your pet lives in the PET PEN and earns coins every second. Spend them on bars, upgrades and trails!', 4200);
 }
 
 // ---------- Update ----------
 let W = 0, H = 0, time = 0;
-const tmpV = new T3.Vector3(), focusV = new T3.Vector3(), camTarget = new T3.Vector3(0, 3, 8), camPos = new T3.Vector3();
+const tmpV = new T3.Vector3(), focusV = new T3.Vector3(), camTarget = new T3.Vector3(0, 3, 8), camPos = new T3.Vector3(), view = { pitch: 0.38, dist: 17 };
+// Height ladder shown during the flight: one stop per place.
+const ladStops = ZONES.map((z, i) => { const e = document.createElement('i'); e.className = 'stop'; e.style.bottom = i / (ZONES.length - 1) * 100 + '%'; const b = document.createElement('b'); b.className = 'ol'; b.textContent = z.n; e.appendChild(b); $('ladder').appendChild(e); return e; });
 function resize() {
   W = window.innerWidth; H = window.innerHeight;
   renderer.setSize(W, H, false);
@@ -1139,6 +1435,7 @@ function update(dt) {
     mz = joy.y + ((keys.s || keys.arrowdown) ? 1 : 0) - ((keys.w || keys.arrowup) ? 1 : 0);
   }
   const mlen = Math.hypot(mx, mz);
+  const ox = hero.position.x, oz = hero.position.z;
   if (mlen > 0.08) {
     autoTarget = null; moving = true;
     const n = Math.min(1, mlen), sy = Math.sin(camState.yaw), cy = Math.cos(camState.yaw);
@@ -1157,11 +1454,35 @@ function update(dt) {
   walkPh += dt * 11 * walkAmt;
   const r = Math.hypot(hero.position.x, hero.position.z);
   if (r > WORLD_R) { hero.position.x *= WORLD_R / r; hero.position.z *= WORLD_R / r; }
-  for (const t of TREES) { const dx = hero.position.x - t.x, dz = hero.position.z - t.z, d = Math.hypot(dx, dz); if (d < t.r + 0.8 && d > 0) { hero.position.x = t.x + dx / d * (t.r + 0.8); hero.position.z = t.z + dz / d * (t.r + 0.8); } }
+  for (const t of TREES) {
+    const dx = hero.position.x - t.x, dz = hero.position.z - t.z, d = Math.hypot(dx, dz), R = t.r + 0.8;
+    if (d >= R || d === 0) continue;
+    hero.position.x = t.x + dx / d * R; hero.position.z = t.z + dz / d * R;
+    if (autoTarget) { // slide around it, on the shorter side
+      const side = dx * (autoTarget.z - hero.position.z) - dz * (autoTarget.x - hero.position.x) >= 0 ? 1 : -1;
+      hero.position.x -= dz / d * side * 14 * dt; hero.position.z += dx / d * side * 14 * dt;
+    }
+  }
+  // Pen fence: blocks walking, but you can jump over it (auto-walk hops over by itself)
+  const P = hero.position, wall = wallDist(P.x, P.z);
+  if (autoTarget) { if (wall < 2.4 && P.y === 0) vy = 20; }
+  else if (wall < 0.8 && P.y < 1.9 && wallDist(ox, oz) >= 0.8) { if (wallDist(P.x, oz) >= 0.8) P.z = oz; else if (wallDist(ox, P.z) >= 0.8) P.x = ox; else { P.x = ox; P.z = oz; } }
   vy -= 60 * dt; hero.position.y = Math.max(0, hero.position.y + vy * dt); if (hero.position.y === 0) vy = 0;
   const nearShop = Math.hypot(hero.position.x - SHOP.x, hero.position.z - (SHOP.z + 3.8)) < 2.6;
-  if (nearShop && !inShop && !T && !cardOpen) openSheet('up');
-  inShop = nearShop;
+  const nearTrails = Math.hypot(hero.position.x - TRAILSHOP.x, hero.position.z - (TRAILSHOP.z + 5.2)) < 2.6, atShop = nearShop || nearTrails;
+  if (atShop && !inShop && !T && !cardOpen && !autoTarget) openSheet(nearShop ? 'up' : 'tr');
+  inShop = atShop;
+  for (const b of BUYPADS) {
+    const on = Math.hypot(hero.position.x - b.x, hero.position.z - b.z) < 2 && hero.position.y < 0.5;
+    if (on && !b.inside && !T && !cardOpen && !sheetMode && !autoTarget) {
+      const lv = S.up[b.k];
+      if (lv >= UP[b.k].max) showToast(b.k === 'db' ? 'You have the best bar!' : 'Your pen is as big as it gets!', 1800);
+      else if (canBuy(b.k)) { buy(b.k); if (b.k === 'db') showBanner(DB[lv + 1][0].toUpperCase() + ' BAR!', '#ffe04a', `+${fmt(gain())} per lift`); else showBanner('+1 PEN SLOT!', '#8dff6a', `Room for ${slots()} pets`); }
+      else { sfx.no(); showToast(`You need ${fmt(UP[b.k].cost(lv) - S.coins)} more coins`, 1800); }
+    }
+    b.inside = on;
+  }
+  if (pendingCard && time > pendingCard.at && !T && !cardOpen && !sheetMode) { const c = pendingCard; pendingCard = null; showCard(c.p, c.isNew, 0, `Rebirth ${c.p.rb} reward`); }
 
   // Avatar pose
   hero.rotation.y = facing;
@@ -1175,27 +1496,21 @@ function update(dt) {
   if (S.up.auto && !T && !moving) l = Math.max(l, 0.5 - 0.5 * Math.cos(autoPhase * Math.PI * 2));
   const raising = !!T && (T.ph === 'aim' || T.ph === 'raise');
   barbell.visible = !T;
-  if (raising) {
-    armR.rotation.x = -Math.PI * (T.ph === 'raise' ? 0.95 - T.t / 0.4 * 0.35 : 0.95); armL.rotation.x = 0;
-    barbell.position.set(-2.6, 0.62, 0.8); barbell.rotation.set(0, Math.PI / 2, 0);
+  armL.rotation.z = armR.rotation.z = 0;
+  let holdA = 0;
+  if (raising) { // both hands on the egg: at the chest while aiming, then up over the head
+    holdA = T.ph === 'raise' ? 1.35 + clamp(T.t / 0.4, 0, 1) * 1.7 : 1.35 + Math.sin(T.t * 5) * 0.06;
+    armL.rotation.x = armR.rotation.x = -holdA; armL.rotation.z = 0.35; armR.rotation.z = -0.35;
+  } else if (T) { // cheer while the egg flies and lands
+    const c = T.ph === 'hatch' || T.ph === 'card' ? 2.6 + Math.sin(time * 9) * 0.3 : 2.95; armL.rotation.x = armR.rotation.x = -c; armL.rotation.z = -0.3; armR.rotation.z = 0.3;
   } else {
     const a = Math.max(l * 1.9, 0.25 * walkAmt);
     armL.rotation.x = -a - (l < 0.01 ? swing * 0.3 : 0); armR.rotation.x = -a + (l < 0.01 ? swing * 0.3 : 0);
     barbell.rotation.set(0, 0, 0);
-    barbell.position.set(0, 3.9 - 2 * Math.cos(a), 2 * Math.sin(a) + 0.2);
+    barbell.position.set(0, 3.9 - 2 * Math.cos(a), 2 * Math.sin(a) + 0.35);
   }
-  // Pets follow behind the player
-  followers.forEach((f, i) => {
-    const n = followers.length, row = Math.floor(i / 5), inRow = Math.min(5, n - row * 5), k = i % 5;
-    const ang = facing + Math.PI + (k - (inRow - 1) / 2) * 0.55, rad = 4 + row * 2.4;
-    const tx = hero.position.x + Math.sin(ang) * rad, tz = hero.position.z + Math.cos(ang) * rad;
-    f.m.position.x += (tx - f.m.position.x) * damp(5, dt); f.m.position.z += (tz - f.m.position.z) * damp(5, dt);
-    const ud = f.m.userData, hop = moving ? Math.abs(Math.sin(time * 9 + f.ph)) * 0.9 : Math.abs(Math.sin(time * 2.5 + f.ph)) * 0.2;
-    f.m.position.y = (ud.flies ? 1.6 + Math.sin(time * 3 + f.ph) * 0.3 : 0) + hop;
-    f.m.rotation.y = moving ? facing : Math.atan2(hero.position.x - f.m.position.x, hero.position.z - f.m.position.z);
-    if (f.pop < 1) { f.pop = Math.min(1, f.pop + dt * 2.5); const k = f.pop, e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2; f.m.scale.setScalar(Math.max(0.01, e)); }
-    ud.wings.forEach((w, j) => { w.rotation.z = Math.sin(time * 14 + f.ph) * 0.6 * (j ? -1 : 1); });
-  });
+  stepPets(dt, moving);
+  showBar.rotation.y += dt * 0.7; showBar.position.y = 3.6 + Math.sin(time * 1.6) * 0.2;
 
   // Throw sequence
   if (T) {
@@ -1204,22 +1519,37 @@ function update(dt) {
     if (T.t >= phaseLen()) nextPhase();
     if (T && T.ph === 'up') { const p = clamp(T.t / T.d, 0, 1); T.alt = T.h * (1 - (1 - p) ** 3); }
     else if (T && T.ph === 'peak') T.alt = T.h;
-    else if (T && T.ph === 'down') { const p = clamp(T.t / 1.3, 0, 1); T.alt = T.h * (1 - p * p); }
-    else if (T) T.alt = 0;
+    if (T && T.ph === 'up' && T.best0 > 0 && !T.passed && T.alt > T.best0) { // flew past the old record
+      T.passed = true; shock(bestRing.position, '#ffe04a', 16, 0.8); sparkBurst(bestRing.position, 80, ['#ffe04a', '#ffffff', ...TRAILS[S.trail].c], 20, { g: 0, drag: 2 });
+      tone(1047, 0.25, 'triangle', 0.07); floatText('NEW BEST!', egg.position, '#ffe04a');
+    }
+    if (T && T.ph === 'down') { const p = clamp(T.t / 1.3, 0, 1); T.alt = T.h * (1 - p * p); }
+    else if (T && !['up', 'peak'].includes(T.ph)) T.alt = 0;
   }
-  if (T && T.ph === 'aim') $('needle').style.top = (1 - needleAt(T.t)) * 100 + '%';
+  if (T && T.ph === 'aim') { // rocket gauge: 200 units tall inside its picture
+    const q = needleAt(T.t), y = 212 - q * 200;
+    $('fuel').setAttribute('y', y); $('needle').setAttribute('transform', `translate(0 ${y})`);
+    $('fire').setAttribute('transform', `translate(50 226) scale(${0.7 + q * 0.4 + Math.sin(time * 40) * 0.05} ${0.35 + q * 0.9 + Math.sin(time * 33) * 0.08})`);
+    $('rkstar').setAttribute('fill', q >= 0.9 ? '#ffffff' : '#ffe04a');
+  }
+  if (T) { let d = (camState.yaw - skyPivot.rotation.y) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; skyPivot.rotation.y += d * damp(5, dt); }
+  launchSign.visible = !T; bestRing.visible = !!T && T.best0 > 0 && (T.ph === 'up' || T.ph === 'peak') && !T.passed;
   const flying = !!T && ['up', 'peak', 'down'].includes(T.ph);
   if (flying) {
     let y = WY(lg(T.alt));
     if (T.ph === 'down') y = Math.max(1.9, y - 4.1 * clamp(T.t / 1.3, 0, 1) ** 2);
-    egg.position.set(LAUNCH.x, y, LAUNCH.z);
-    egg.rotation.x += dt * (T.ph === 'peak' ? 2 : 9); egg.rotation.z += dt * 4;
-    $('alt').textContent = fmtM(T.alt);
+    const p = T.ph === 'down' ? clamp(T.t / 1.3, 0, 1) : 0;
+    egg.position.set(LAUNCH.x + (LAND.x - LAUNCH.x) * p, T.ph === 'up' ? y + 1.8 * (1 - clamp(T.t * 3, 0, 1)) : y, LAUNCH.z + (LAND.z - LAUNCH.z) * p);
+    egg.rotation.set(Math.sin(time * 7) * 0.12, egg.rotation.y + dt * (T.ph === 'peak' ? 2 : 7), Math.sin(time * 5) * 0.16);
+    egg.scale.setScalar(1.15 + 0.85 * (T.ph === 'up' ? clamp(T.t * 2.5, 0, 1) : 1 - p * p * 0.7));
+    const z = zoneOf(T.alt);
+    $('altH').textContent = fmtM(T.alt); $('altZ').textContent = ZONES[z].n; $('ladEgg').style.bottom = ladderPos(T.alt) * 100 + '%';
+    if (T.zi !== z) { T.zi = z; ladStops.forEach((e, i) => e.classList.toggle('on', i <= z)); }
   } else {
-    if (raising) { hero.updateMatrixWorld(true); tmpV.set(0, -2.35, 0); armR.localToWorld(tmpV); egg.position.copy(tmpV); egg.rotation.set(0, 0, 0); egg.scale.set(0.75, 0.95, 0.75); }
-    else if (T && T.ph === 'hatch') { const p = T.t / 1.4; egg.position.set(LAUNCH.x, 1.9, LAUNCH.z); egg.rotation.set(0, 0, Math.sin(T.t * 30) * 0.3 * p); egg.scale.set(0.9 + p * 0.3, 1.15 + p * 0.3, 0.9 + p * 0.3); }
-    else { egg.position.set(LAUNCH.x, 1.9 + Math.sin(time * 2.5) * 0.15, LAUNCH.z); egg.rotation.set(0, egg.rotation.y + dt, 0); egg.scale.set(0.9, 1.15, 0.9); }
-    egg.visible = !(T && T.ph === 'card');
+    if (raising) { hero.updateMatrixWorld(true); const r = T.ph === 'raise' ? 2.5 + clamp(T.t / 0.4, 0, 1) * 1.3 : 2.5; tmpV.set(0, 3.9 - r * Math.cos(holdA), r * Math.sin(holdA)); body.localToWorld(tmpV); egg.position.copy(tmpV); egg.rotation.set(0, egg.rotation.y + dt * 1.5, 0); egg.scale.setScalar(1.15); }
+    else if (T && T.ph === 'hatch') { const p = T.t / 1.4; egg.position.set(LAND.x, 1.9, LAND.z); egg.rotation.set(0, 0, Math.sin(T.t * 30) * 0.3 * p); egg.scale.setScalar(1.3 + p * 0.35); }
+    else { egg.position.set(LAUNCH.x, 1.9 + Math.sin(time * 2.5) * 0.15, LAUNCH.z); egg.rotation.set(0, egg.rotation.y + dt, 0); egg.scale.setScalar(1.15); }
+    egg.visible = T ? T.ph !== 'card' : !onPad(LAUNCH, 2.6);
   }
   lpRing.rotation.z += dt * 0.8; beam.material.opacity = 0.12 + Math.sin(time * 3) * 0.05;
   plane.position.x = LAUNCH.x + ((time * 6) % 80) - 40; sat.rotation.y += dt * 0.3; moon.rotation.y += dt * 0.05; galaxy.rotation.y += dt * 0.08;
@@ -1227,8 +1557,13 @@ function update(dt) {
 
   // Camera: third person on the player, or chase the egg while it flies
   if (flying) focusV.copy(egg.position); else focusV.set(hero.position.x, hero.position.y + 3, hero.position.z);
+  if (T && T.ph === 'aim' && W / H < 0.75) { focusV.x += Math.cos(camState.yaw) * 1.7; focusV.z -= Math.sin(camState.yaw) * 1.7; } // make room for the rocket gauge on phones
   camTarget.lerp(focusV, damp(flying ? 9 : 10, dt));
-  const pitch = flying ? (T.ph === 'down' ? 0.05 : -0.22) : camState.pitch, dist = flying ? 22 : camState.dist;
+  // Aim and hatch use a low front view; the flight looks up at the egg.
+  const tall = W / H < 0.75, ph = T && T.ph, vp = !T ? camState.pitch : ph === 'up' || ph === 'peak' ? -0.22 : ph === 'down' ? 0.05 : ph === 'hatch' || ph === 'card' ? 0.2 : 0.1;
+  const vd = !T ? camState.dist : flying ? 22 : ph === 'hatch' || ph === 'card' ? 15 : tall ? 15 : 12;
+  view.pitch += (vp - view.pitch) * damp(T ? 5 : 16, dt); view.dist += (vd - view.dist) * damp(T ? 5 : 12, dt);
+  const pitch = view.pitch, dist = view.dist;
   camPos.set(Math.sin(camState.yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, Math.cos(camState.yaw) * Math.cos(pitch) * dist).add(camTarget);
   if (!flying) camPos.y = Math.max(1, camPos.y);
   camera.position.copy(camPos); camera.lookAt(camTarget);
@@ -1283,7 +1618,9 @@ $('openUp').addEventListener('click', () => openSheet('up'));
 $('openPets').addEventListener('click', () => openSheet('pets'));
 $('closeSheet').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
-$('sheetList').addEventListener('click', e => { const b = e.target.closest('.buy'); if (b) buy(b.dataset.k); if (e.target.closest('#rbGo')) rebirth(); });
+$('sheetList').addEventListener('click', e => { const b = e.target.closest('.buy'); if (b) buy(b.dataset.k); const t = e.target.closest('.tbuy'); if (t) pickTrail(+t.dataset.t); if (e.target.closest('#rbGo')) rebirth(); });
+$('tabUp').addEventListener('click', () => openSheet('up'));
+$('tabTr').addEventListener('click', () => openSheet('tr'));
 $('openRb').addEventListener('click', () => openSheet('rb'));
 $('collect').addEventListener('click', collect);
 window.addEventListener('resize', resize);
@@ -1295,7 +1632,9 @@ async function boot() {
   renderer.render(scene, camera);
   if (YT) ytCall(() => YT.game.firstFrameReady());
   S = await loadGame();
-  refreshTeam(); applyBarbellColor(); updateHalo();
+  for (const p of PETS) if (p.rb && p.rb <= S.rebirths && !S.dex.includes(p.id)) addPet(p); // hand back any rebirth pet an older version lost
+  refreshTeam(); applyBar(); applyTrail(); updateHalo();
+  followers.forEach(f => { f.pop = 0.99; });
   seenDex = S.dex.length;
   const away = clamp((Date.now() - S.t) / 1000, 0, 7200);
   const earned = away > 60 ? INC * away * 0.5 : 0; // half speed while away, up to 2 hours
