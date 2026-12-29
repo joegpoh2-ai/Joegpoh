@@ -1,42 +1,80 @@
 /* toy-material.js - classic script, needs window.THREE (r159). Cheap "vinyl toy" shading on top of a baked atlas.
-   MeshLambertMaterial (per-pixel in r144+) keeps skinning, instancing, fog and shadows; we only swap the light ramp and add rim + gloss. */
+   MeshLambertMaterial (per-pixel in r144+) keeps skinning, instancing, fog and shadows; we only swap the light ramp and add rim + gloss.
+
+   toyGrade()                 call once BEFORE the first render, then renderer.toneMapping = THREE.CustomToneMapping
+   toyMaterial(options)       options, all optional:
+       map, color             baked atlas / plain tint
+       wrap sss sssAmt        light ramp and the warm glow where light turns to shade
+       rim rimAmt             sky-coloured edge light. Hero, held bar, egg: .45 or more. Buildings: .2
+       gloss                  0 matte wood and cloth, .3 satin, .7 glossy eggs, .9 gold
+       shade shadeAmt         colour that unlit areas lean to (violet)
+       vertexColors transparent depthWrite side
+       instancedHue           per-instance attribute aHue (hue turn, radians)
+       sway                   >0: tops of plants move in the wind (toyMaterial.time drives it)
+       bend                   true: adds uBend / uHalf, droops the two ends of a barbell (bars.js drives it)
+       uniforms pars frag vert key   extension hooks used by stage.js for the lawn; `key` must be unique per variant
+     material.userData.u      live uniforms: uFlash (0..1 to white), uFlashCol, uGlow (adds the map itself as light), uRim, uGloss, uHue, uBend, uHalf
+   toyMaterial.time           shared { value: seconds }, advanced by stage.update
+   blobShadows(max, color)    one instanced quad mesh for soft round shadows (stage.blob wraps it) */
 (function () {
-  const T = window.THREE;
-  const RAMP = `void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
+  const T = window.THREE, TIME = { value: 0 };
+  const RAMP = `float toyLit = 1.0, toySun = 0.0;
+void RE_Direct_Lambert( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in LambertMaterial material, inout ReflectedLight reflectedLight ) {
 	float nl = dot( geometryNormal, directLight.direction );
 	float d = smoothstep( -uWrap, 0.85, nl );                       // wrapped: the dark side never goes flat
 	float edge = d * ( 1.0 - d ) * 4.0;                              // band where light turns into shade
-	vec3 lit = directLight.color * mix( vec3( d ), vec3( d ) + uSss * edge, uSssAmt ); // fake skin scatter: warm glow in that band
+	vec3 lit = directLight.color * toyLit * mix( vec3( d ), vec3( d ) + uSss * edge, uSssAmt ); // fake skin scatter: warm glow in that band
+	toySun += dot( lit, vec3( 0.12 ) );
 	reflectedLight.directDiffuse += lit * BRDF_Lambert( material.diffuseColor );
 }`;
   const FINISH = `{
 	vec3 V = normalize( vViewPosition ); vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+	outgoingLight *= mix( uShade, vec3( 1.0 ), saturate( toySun ) );                               // shade leans violet, never grey
 	float fr = pow( 1.0 - saturate( dot( normal, V ) ), 2.6 );
 	outgoingLight += uRim * fr * ( 0.25 + 0.75 * saturate( dot( normal, upV ) * 0.6 + 0.4 ) );   // sky-coloured rim, stronger on top
 	#if NUM_DIR_LIGHTS > 0
 	vec3 Hh = normalize( directionalLights[ 0 ].direction + V ); float sp = saturate( dot( normal, Hh ) );
-	outgoingLight += uGloss * ( smoothstep( 0.0, 1.0, pow( sp, 60.0 ) ) * 0.55 + pow( sp, 12.0 ) * 0.10 );   // soft plastic highlight
+	outgoingLight += uGloss * toyLit * ( smoothstep( 0.0, 1.0, pow( sp, 60.0 ) ) * 0.55 + pow( sp, 12.0 ) * 0.10 );   // soft plastic highlight
 	#endif
+	outgoingLight += diffuseColor.rgb * uGlow;
+	outgoingLight = mix( outgoingLight, uFlashCol, uFlash );
 }
 #include <opaque_fragment>`;
   // hue-turn matrix, keeps grey/white/black where they are: one baked pet -> many colourways
   const HUE = `vec3 hueTurn( vec3 c, float a ){ vec3 k = vec3( 0.57735 ); float s = sin( a ), q = cos( a ); return c * q + cross( k, c ) * s + k * dot( k, c ) * ( 1.0 - q ); }\n`;
-  window.toyMaterial = function (o) {
-    o = Object.assign({ wrap: 0.45, sss: '#ff5a3c', sssAmt: 0.22, rim: '#9fd8ff', rimAmt: 0.35, gloss: 0.5, hue: 0, instancedHue: false }, o);
-    const m = new T.MeshLambertMaterial({ map: o.map || null, color: o.color || '#ffffff', transparent: !!o.transparent, depthWrite: o.depthWrite !== false });
-    const u = m.userData.u = { uWrap: { value: o.wrap }, uSss: { value: new T.Color(o.sss) }, uSssAmt: { value: o.sssAmt }, uRim: { value: new T.Color(o.rim).multiplyScalar(o.rimAmt) }, uGloss: { value: o.gloss }, uHue: { value: o.hue } };
+  const SWAY = `{ vec3 wp = position;
+	#ifdef USE_INSTANCING
+	wp = ( instanceMatrix * vec4( position, 1.0 ) ).xyz;
+	#endif
+	float k = uSway * max( 0.0, position.y ); transformed.x += k * ( sin( uTime * 1.7 + wp.x * 0.35 + wp.z * 0.21 ) + 0.4 * sin( uTime * 4.1 + wp.x * 1.3 ) ); transformed.z += k * 0.6 * cos( uTime * 1.3 + wp.z * 0.4 ); }\n`;
+  // the two ends hang (or whip up) as a parabola; the grip in the middle stays put
+  const BEND = `{ float bx = max( 0.0, abs( ( uBarM * vec4( position, 1.0 ) ).x ) / uHalf - 0.3 ) / 0.7; transformed += uBarDown * uBend * bx * bx; }\n`;
+  const toyMaterial = window.toyMaterial = function (o) {
+    o = Object.assign({ wrap: 0.45, sss: '#ff5a3c', sssAmt: 0.22, rim: '#9fd8ff', rimAmt: 0.35, gloss: 0.5, hue: 0, instancedHue: false, shade: '#a894f0', shadeAmt: 0.55, sway: 0, bend: false, key: '' }, o);
+    const m = new T.MeshLambertMaterial({ map: o.map || null, color: o.color || '#ffffff', transparent: !!o.transparent, depthWrite: o.depthWrite !== false, vertexColors: !!o.vertexColors, side: o.side === undefined ? T.FrontSide : o.side, alphaTest: o.alphaTest || 0 });
+    const u = m.userData.u = Object.assign({
+      uWrap: { value: o.wrap }, uSss: { value: new T.Color(o.sss) }, uSssAmt: { value: o.sssAmt }, uRim: { value: new T.Color(o.rim).multiplyScalar(o.rimAmt) }, uGloss: { value: o.gloss }, uHue: { value: o.hue },
+      uShade: { value: new T.Color('#ffffff').lerp(new T.Color(o.shade), o.shadeAmt) }, uFlash: { value: 0 }, uFlashCol: { value: new T.Color('#ffffff') }, uGlow: { value: 0 }, uSway: { value: o.sway }, uTime: TIME,
+      uBend: { value: 0 }, uHalf: { value: 1 }, uBarM: { value: new T.Matrix4() }, uBarDown: { value: new T.Vector3(0, -1, 0) }
+    }, o.uniforms);
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, u); const D = o.instancedHue ? 'varying float vHue;\n' : 'uniform float uHue;\n';
-      if (o.instancedHue) s.vertexShader = 'attribute float aHue; varying float vHue;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vHue = aHue;');
+      let v = '', vp = o.vertPars || '';
+      if (o.instancedHue) { vp += 'attribute float aHue; varying float vHue;\n'; v += ' vHue = aHue;\n'; }
+      if (o.sway) { vp += 'uniform float uSway, uTime;\n'; v += SWAY; }
+      if (o.bend) { vp += 'uniform float uBend, uHalf; uniform mat4 uBarM; uniform vec3 uBarDown;\n'; v += BEND; }
+      v += o.vert || '';
+      if (v || vp) s.vertexShader = vp + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + v);
       const pars = T.ShaderChunk.lights_lambert_pars_fragment, i = pars.indexOf('void RE_Direct_Lambert'), j = pars.indexOf('void RE_IndirectDiffuse_Lambert');
-      s.fragmentShader = 'uniform float uWrap, uSssAmt, uGloss; uniform vec3 uSss, uRim;\n' + D + HUE + s.fragmentShader
-        .replace('#include <lights_lambert_pars_fragment>', pars.slice(0, i) + RAMP + '\n' + pars.slice(j))
-        .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = max( vec3( 0.0 ), hueTurn( diffuseColor.rgb, ' + (o.instancedHue ? 'vHue' : 'uHue') + ' ) );')
+      s.fragmentShader = 'uniform float uWrap, uSssAmt, uGloss, uFlash, uGlow; uniform vec3 uSss, uRim, uShade, uFlashCol;\n' + D + HUE + s.fragmentShader
+        .replace('#include <lights_lambert_pars_fragment>', pars.slice(0, i) + RAMP + '\n' + pars.slice(j) + '\n' + (o.pars || ''))
+        .replace('#include <map_fragment>', '#include <map_fragment>\n' + (o.instancedHue || o.hue || o.hueable ? 'diffuseColor.rgb = max( vec3( 0.0 ), hueTurn( diffuseColor.rgb, ' + (o.instancedHue ? 'vHue' : 'uHue') + ' ) );\n' : '') + (o.frag || ''))
         .replace('#include <opaque_fragment>', FINISH);
     };
-    m.customProgramCacheKey = () => 'toy' + (o.instancedHue ? 'i' : '');
+    m.customProgramCacheKey = () => 'toy' + (o.instancedHue ? 'i' : o.hue || o.hueable ? 'h' : '') + (o.sway ? 's' : '') + (o.bend ? 'b' : '') + o.key;
     return m;
   };
+  toyMaterial.time = TIME;
   /* Final look. r159 has no AgX or Neutral constant, so the curve goes into CustomToneMapping: renderer.toneMapping = THREE.CustomToneMapping. Call once BEFORE the first render. */
   window.toyGrade = function (o) {
     o = Object.assign({ sat: 1.12, contrast: 0.12, shoulder: 0.76, lift: '#120a2a', liftAmt: 0.06 }, o); const l = new T.Color(o.lift);
@@ -51,6 +89,6 @@
   /* Blob shadow: one instanced quad draw for everything that moves. */
   window.blobShadows = function (max, color) {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(.45, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-    const t = new T.CanvasTexture(c), m = new T.MeshBasicMaterial({ color: color || '#0c3a1c', alphaMap: null, map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }), q = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, max); q.count = 0; q.renderOrder = 1; q.frustumCulled = false; return q;
+    const t = new T.CanvasTexture(c), m = new T.MeshBasicMaterial({ color: color || '#1a2350', map: t, transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false }), q = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, max); q.count = 0; q.renderOrder = 1; q.frustumCulled = false; return q;
   };
 })();
