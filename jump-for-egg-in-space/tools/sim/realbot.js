@@ -1,0 +1,17 @@
+// Plays the REAL game.js (hooked in memory, repo untouched) with simulated time: 3 taps/s on the pad, 20 s bursts.
+const { chromium } = require('/opt/node22/lib/node_modules/playwright'); const fs=require('fs'),http=require('http'),path=require('path');
+const D='/home/user/Joegpoh/jump-for-egg-in-space/';const src=fs.readFileSync(D+'game.js','utf8');
+const hooked=src.replace(/\nboot\(\);\n\}\s*$/, '\nqualityLock.on=true;window.__g={halt(){cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{});cancelAnimationFrame(raf)},tick(n){for(let i=0;i<n;i++){stepJuice(1/30);update(warpTime(1/30));}},hero,get S(){return S},get T(){return T},get card(){return cardOpen},collect,lift,throwPressed,lockAim,needleAt,buy,canBuy,canTrail,pickTrail,TRAILS,UP,rebirth,rebirthReq,predH,zoneOf,get INC(){return INC},closeSheet,LIFT_PAD};\nboot();\n}');
+if(hooked===src)throw 1;
+const srv=http.createServer((q,r)=>{const f=path.join(D,q.url==='/'?'index.html':q.url.split('?')[0]);if(!fs.existsSync(f)){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':f.endsWith('.js')?'text/javascript':f.endsWith('.html')?'text/html':'application/octet-stream'});r.end(q.url.startsWith('/game.js')?hooked:fs.readFileSync(f))}).listen(18437);
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});const p=await b.newPage({viewport:{width:320,height:240}});
+ p.on('pageerror',e=>console.log('ERR',e.message));await p.route('**/game_api/**',r=>r.abort());await p.goto('http://127.0.0.1:18437/');await p.waitForSelector('#loading.off',{state:'attached',timeout:60000});await p.waitForTimeout(500);
+ const out=await p.evaluate(async(mins)=>{const g=__g;g.halt();let t=0;const log=[];let nx=0;const S=()=>g.S;
+  const step=n=>{for(let i=0;i<n;i++){g.tick(1);t+=1/30;if(t>=nx){log.push([nx/60,Math.round(S().strength),Math.round(S().coins),Math.round(g.INC),g.zoneOf(S().best),S().throws,S().dex.length,S().rebirths,Object.values(S().up).join(' '),S().trail]);nx+=60}}};
+  const ev=[];const E=(k,d)=>ev.push([+(t/60).toFixed(2),k,d]);step(45);let thr=[];
+  while(t<mins*60){g.hero.position.set(g.LIFT_PAD.x,0,g.LIFT_PAD.z);const z0=g.zoneOf(g.predH());let L=0;while(L<20){g.lift();step(10);L+=1/3;if(S().strength>=g.rebirthReq())break;if(S().throws&&L>=6&&g.zoneOf(g.predH())>z0)break}
+   if(S().strength>=g.rebirthReq()){g.rebirth();E('rebirth',S().rebirths);step(50);if(g.card){step(30);g.collect()}step(30)}
+   else{const t0=t,z=g.zoneOf(S().best);g.throwPressed();let c=0;while((!g.T||g.T.ph!=='aim')&&c++<300)step(1);step(12+Math.floor(Math.random()*14));g.lockAim();c=0;while(!g.card&&c++<3000)step(1);step(36);g.collect();thr.push(t-t0);if(g.zoneOf(S().best)>z||S().throws===1)E('zone',g.zoneOf(S().best))}
+   step(20);let n=0;for(;n<6;){const ks=Object.keys(g.UP);if(g.canBuy('db'))g.buy('db');else{const i=S().trails.length;if(i<g.TRAILS.length&&g.canTrail(i))g.pickTrail(i);else{const k=ks.filter(k=>g.canBuy(k)).sort((a,b)=>g.UP[a].cost(S().up[a])-g.UP[b].cost(S().up[b]))[0];if(!k)break;g.buy(k)}}g.closeSheet();if(!n)step(45);n++;step(36)}if(n)step(30)}
+  return{log,ev,thr:[thr.length,Math.min(...thr),Math.max(...thr),thr.reduce((a,b)=>a+b,0)/thr.length]}},+process.argv[2]||10);
+ console.log('min str coins inc zone throws dex rb up trail');out.log.forEach(l=>console.log(l.join(' | ')));console.log(JSON.stringify(out.ev));console.log('throw cycle seconds n/min/max/mean',out.thr);await b.close();srv.close()})();
