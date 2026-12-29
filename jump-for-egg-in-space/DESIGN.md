@@ -83,6 +83,13 @@ One unit = one game unit. The hero is 5.2 tall. The camera looks towards -z, fro
 
 A **regular, modern person**, not a Roblox figure, not a costume: an athletic teenager with real proportions for a stylised game (head about a quarter of the height, neck, shoulders, waist, knees, proper hands and shoes), like the lead of a polished mobile game. Messy modern hair, plain friendly good-looking face, plain T-shirt with one egg print, joggers or cargo trousers, chunky trainers, wrist tape. No helmet, goggles, scarf, basket or dungarees. Skin and hair colours can be changed. Arms and shoulders grow in 5 steps as strength grows, and it is obvious.
 
+**The owner on the first draft: "The character looks really cursed. It's got really ugly fingers, a strange face, weird arms and thin arms."** So:
+- **Arms:** strong from the very first level. Round shoulders, full upper arms with a clear biceps, thick forearms that taper into the wrist. Upper arm at least half as thick as the head is wide, forearm not much less. No sticks, no cup sleeves, no gap or step where arm meets sleeve. Step 5 is hugely muscular.
+- **Hands:** chunky, simple and closed. A mitten-like block with four short, fat, rounded fingers held together and a thumb, never separate thin sausages, never longer than the face is tall. At rest a loose fist. Fists on the bar, flat palms round the egg.
+- **Face:** simple and cute rather than realistic. Smooth round head shape, big friendly eyes set low and wide, short brows, a tiny soft nose with no hard shadow, small warm smile, soft cheeks, same skin colour as the arms and neck. If a realistic feature looks odd, leave it out.
+- **Body:** wide shoulders and chest, narrower hips, strong legs, big trainers: a sporty, confident stance.
+- Judge it at game size from behind, at the throw meter from the front, and close up. If anyone could call any of the three "cursed", it isn't done.
+
 Reuse the rig, bone names and clip list we already have (below), so all animation code keeps working.
 
 ## 5. Lifting
@@ -193,7 +200,20 @@ The silhouettes are an honest shuffle of that level's pets; never stop next to a
 | Rainbow | 1 in 700 | x15 | colours flowing over the body |
 | Galaxy | 1 in 2,000 | x30 | moving stars and nebula inside |
 
-**Sizes:** normal, BIG (1 in 10, x1.5 income, 1.5 times the size), HUGE (1 in 40, x3, 2.2 times), COLOSSAL (1 in 400, x8, 4 times: it towers over the pen). Luck improves finish and size chances too. The rules may retune chances and income for pace. The index counts pets, and shows small coloured gems for the finishes found; finishes are never needed to finish a page.
+**Sizes, from really small to massive.** Every hatched pet rolls a size, and you can see it at once next to the hero (5.2 units tall):
+
+| Size | Chance | Height | Income |
+|---|---|---|---|
+| TEENY | 1 in 60 | 0.6, fits in a hand, zooms about squeaking | x4 |
+| Tiny | 1 in 12 | 1.1 | x1.5 |
+| Small | 1 in 5 | 1.8 | x1 |
+| Normal | the rest | 2.6 | x1 |
+| Big | 1 in 6 | 4 | x1.5 |
+| HUGE | 1 in 30 | 6.5, taller than you | x3 |
+| GIANT | 1 in 150 | 11, looks over the fence | x6 |
+| TITANIC | 1 in 1,000 | 20, towers over the whole park, the ground shakes when it walks | x15 |
+
+Inside a size, height varies by up to 12% either way, so no two look the same, and different kinds of pet have their own natural size too: a whale or golem is bigger than a hamster. Small ones are rare treasures as well, not a bad result. Big ones move slowly and heavily with a deep sound; small ones fast and high. The pen makes room: the biggest stand at the back or outside behind the fence, the smallest in front, and none hides the gate or blocks the way. The hatch shows it off: a TEENY pet pops out of a huge egg, a TITANIC one bursts it and grows until the camera has to pull back. The label says the size and the weight ("TITANIC Pebble Pup, 640 t"). Luck improves finish and size chances too. The rules may retune chances and income for pace. The index counts pets, and shows small coloured gems for the finishes found; finishes are never needed to finish a page.
 
 The label over a pet in the pen: rarity, "Gold Pebble Pup", "$5/s".
 
