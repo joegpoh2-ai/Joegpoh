@@ -102,7 +102,7 @@ When you buy one: camera close-up of the new weight, name slams in, "+N per lift
 4. **Blitz:** the egg tears up through every level you have already beaten in a blur of speed lines, their names flicking past, then slows into your own level. 3 to 5 seconds in all, however high.
 5. **Flight screen** (`492ae61b`): top centre the section name with its little landmark icon and **three segments I, II, III** that fill; a height line with the live height; top right a dark card with the egg's picture, its title, the section and the luck ("2x LUCK"); wide view of rich scenery close by.
 6. **2x buttons:** a round button with a clover gift and "2x" pops up in the sky for 1.2 to 1.6 seconds, then shrinks away. Tap in time and luck doubles. 2 or 3 on the way up and 2 or 3 on the way down, never two at once, at least 72 px, in thumb reach. Space or Enter works too. Missing one costs nothing.
-7. **Egg titles.** Each 2x moves the egg up one and changes its look, glow and trail: BASIC, LUCKY, EXTRA LUCKY, MEGA LUCKY, SUPER LUCKY, ULTRA LUCKY. The title slams on screen.
+7. **Egg titles, 10 egg types.** The title simply follows the total luck of the throw (2x buttons, dragon, clover), and each step changes the egg's shell, glow and trail and slams its title on screen: BASIC, LUCKY (x2), EXTRA LUCKY (x4), MEGA LUCKY (x8), SUPER LUCKY (x16), ULTRA LUCKY (x32), EPIC LUCK (x64), LEGENDARY LUCK (x128), MYTHIC LUCK (x256), COSMIC LUCK (x512). When luck jumps several steps at once, only the last title slams.
 8. **Dragons** (see below) may turn up at the top.
 9. The eggs fall back, the ground rushes up, impact.
 
@@ -123,14 +123,28 @@ At the top of many throws:
 4. At the right it throws its head back, lets go, and the eggs drop. The fall begins.
 About 4 seconds in all, shorter when hurried.
 
-| Dragon | Look (one shared body and skeleton, but each has its own silhouette) | Chance | Luck |
+**16 dragons.** The first six are made with the base body in `assets/dragons.*`; the other ten, with two more bodies (a long wingless serpent dragon and a stout, short-necked wyvern), come in `assets/dragons_b.*`. Code reads the list from `EGG.data.DRAGONS` and never assumes how many there are.
+
+| Dragon | Look | Chance | Luck |
 |---|---|---|---|
 | Jungle | green, leaf wings, thorn spikes | 1 in 3 | x1.5 |
-| Frost | ice blue, crystal horns and spikes, frosty breath | 1 in 5 | x2 |
+| Frost | ice blue, crystal horns, frosty breath | 1 in 5 | x2 |
+| Ocean | serpent, teal and coral, fins, foam trail | 1 in 10 | x2.5 |
 | Fire | red and gold, burning mane and tail tip | 1 in 12 | x3 |
+| Sand | wyvern, desert gold, cobra hood, sandstorm trail | 1 in 20 | x3.5 |
+| Stone | wyvern, mossy rock plates, glowing runes | 1 in 25 | x4 |
 | Amethyst | purple, gem plates, curled horns | 1 in 30 | x5 |
+| Storm | serpent, dark cloud body, lightning whiskers | 1 in 35 | x5.5 |
+| Candy | wyvern, pink and mint, wafer wings, sprinkles | 1 in 50 | x6 |
+| Royal | white and crimson, crown, gold armour, long moustache | 1 in 75 | x8 |
 | Void | black and violet, stars inside, torn smoke wings, glowing eyes | 1 in 100 | x10 |
-| Rainbow | pearl white with a flowing rainbow mane and feather wings | 1 in 400 | x25 |
+| Robot | wyvern, steel plates, jet wings, neon eyes | 1 in 150 | x12 |
+| Bone | skeleton, green ghost fire between the ribs | 1 in 200 | x15 |
+| Shadow | serpent, ink and red, melting edges | 1 in 300 | x20 |
+| Rainbow | pearl white, flowing rainbow mane, feather wings | 1 in 400 | x25 |
+| Galaxy | huge serpent made of night sky, planets round its horns | 1 in 1,000 | x50 |
+
+**Every dragon also comes in 4 finishes:** normal, Golden (1 in 10, luck x2), Crystal (1 in 50, luck x3), Cosmic (1 in 250, luck x5). That is 64 different dragons. The slam reads "GOLDEN FROST DRAGON, 1 in 50".
 
 One roll per throw, at most one dragon, and the chances shown are the real ones. The third throw of a new game always meets the Jungle Dragon, so everyone sees it early. Dragon luck multiplies with the 2x buttons. The rules may retune the luck values for pace, not the idea.
 
@@ -164,7 +178,24 @@ Impact and crater, then the egg wobbles, rests, shakes harder; three cracks, eac
 
 The silhouettes are an honest shuffle of that level's pets; never stop next to a rarer one to tease. Luck is earned by playing only. The index shows the true chances.
 
-**Finishes** happen by themselves and multiply income: Gold 10% (x2, real gold), Crystal 3% (x4, faceted, see-through look), Rainbow 0.8% (x9, moving colours). A few pets are **HUGE** (4%, x3 income, 2.2 times the size). The label over a pet in the pen: rarity, "Gold Pebble Pup", "$5/s".
+**Finishes** happen by themselves and multiply income. Ten looks for every pet, so 150 pets make 1,500 looks:
+
+| Finish | Chance | Income | Look |
+|---|---|---|---|
+| Normal | | x1 | |
+| Gold | 1 in 12 | x2 | real polished gold |
+| Frozen | 1 in 20 | x2.5 | ice shell, frost on top, cold mist |
+| Candy | 1 in 30 | x3 | glossy swirls and sprinkles |
+| Lava | 1 in 50 | x4 | dark crust, glowing cracks |
+| Neon | 1 in 80 | x5 | dark body, bright moving edge lines |
+| Crystal | 1 in 150 | x7 | faceted, see-through, sparkling |
+| Shadow | 1 in 300 | x10 | ink black, coloured eyes, smoke edge |
+| Rainbow | 1 in 700 | x15 | colours flowing over the body |
+| Galaxy | 1 in 2,000 | x30 | moving stars and nebula inside |
+
+**Sizes:** normal, BIG (1 in 10, x1.5 income, 1.5 times the size), HUGE (1 in 40, x3, 2.2 times), COLOSSAL (1 in 400, x8, 4 times: it towers over the pen). Luck improves finish and size chances too. The rules may retune chances and income for pace. The index counts pets, and shows small coloured gems for the finishes found; finishes are never needed to finish a page.
+
+The label over a pet in the pen: rarity, "Gold Pebble Pup", "$5/s".
 
 With a double or triple throw the eggs land side by side, and all of them shake, crack and flick through silhouettes together, stopping one after the other, left to right. The whole show stays under 8 seconds.
 
@@ -175,7 +206,7 @@ With a double or triple throw the eggs land side by side, and all of them shake,
 Money is cash, written "$4.16K", green with a dark edge. Pets in the pen earn it each second; it pops off them.
 
 - Next weight: buy pad in the park.
-- **Trail Shop:** 12 trails: Cloud, Ocean, Cherry, Lava, Frost, Storm, Gold, Rainbow, Galaxy, Neon, Candy, Secret. Each multiplies strength per lift.
+- **Trail Shop:** 20 trails: Cloud, Ocean, Cherry, Lava, Frost, Storm, Gold, Rainbow, Galaxy, Neon, Candy, Secret, and then Slime, Sakura, Pixel, Toxic, Comet, Phantom, Dragonfire, Cosmic (added after the first 12, at any price step; the save index is the order of adding, the shop sorts by price). Each multiplies strength per lift.
 - **Upgrades:** Throw Power, Pet Cash, Luck, Auto Lift, Double Throw, Triple Throw.
 - **Pen slots:** slot board.
 - **Rebirth:** portal. Stronger lifts and more cash for ever, plus a new pet.
@@ -200,7 +231,7 @@ Positions as in the screenshots, drawn by us, better finished than most:
 ## 10. Technical contract
 
 1. **No WebAssembly, eval or workers, no outside links.** Quantised GLB with no meshopt or Draco. Relative paths, plain file names.
-2. Scripts are classic, one IIFE each, adding one object to the global `EGG`. Load order: three, three-addons, toy-material, data, core, assets, stage, world, hero, pets-material, pets-look, pets, bars, fx, sound, sky, flight, hatch, ui, skyui, main. Nothing runs at load time; `EGG.main.boot()` starts it all.
+2. Scripts are classic, one IIFE each, adding one object to the global `EGG`. Load order: three, three-addons, toy-material, data, core, assets, stage, world, hero, pets-material, pets-look, finishes, pets, bars, fx, sound, sky, flight, hatch, ui, skyui, main. Nothing runs at load time; `EGG.main.boot()` starts it all.
 3. `next.html` is the new game while it is being built. `index.html` and `game.js` are the old game; leave them alone until the swap.
 4. Models face +Z in the game, stand on y = 0. One material per atlas: `toyMaterial({ map })`, atlas 1024 WebP, each file under 512 KB. Every prop is one top-level node with a clear name; moving parts are children named `<prop>__<part>` with the pivot in the right place.
 5. Hero bones: `bar, back, headTop` sockets, `bicepL/R, foreL/R` for arm growth. Clips: idle, run, jump, fall, land, lift, pump, mega, bounce, throw, watch, knockback, leanin, flinch, cheer, carry, carryrun, flex, wipe, plus `hold` (egg held in front with both hands).
@@ -218,6 +249,7 @@ Positions as in the screenshots, drawn by us, better finished than most:
 | city | `assets/city1.*`, `city2.*` | `tower_glass_a/b/c`, `tower_lattice`, `block_stone`, `block_brick`, `block_step`, `crane`, `wall`, `wall_corner`, `lights` (one swag section), `tree_a`, `tree_b`, `bush`, `billboard` |
 | park | `assets/park1.*`, `park2.*` | `trailstall`, `upstall`, `gate`, `fence`, `fence_post`, `slotboard`, `ring` (dashed), `pad`, `portal` + `portal__swirl`, `recordsign`, `egg`, `egg_top`, `egg_bottom` (zigzag split of the same egg) |
 | bars | `assets/bars1.*`, `bars2.*` | `bar_timber, bar_boulder, bar_iron, bar_tyre, bar_gold, bar_crystal, bar_magma, bar_thunder, bar_moon, bar_planet, bar_star, bar_hole`; along X, centred on the grip, grip radius .12 to .16 |
+| more dragons | `assets/dragons_b.*` | `serpent`, `wyvern` (skinned), add-ons per type; same clips and claw sockets |
 | dragons | `assets/dragons.*` | `dragon` (skinned, side-on flyer), add-ons per type `jungle_*, frost_*, fire_*, amethyst_*, void_*, rainbow_*`, `giant_mallet`; clips `fly, grab, carry, drop, roar` |
 | sky | `assets/sky1.*`, `sky2.*`, `sky3.*` | scenery pieces for the 12 sections |
 | pets | `assets/pets_a.*`, `pets_b.*`, `pets_c.*` | see petkit |
