@@ -255,3 +255,8 @@ Positions as in the screenshots, drawn by us, better finished than most:
 | pets | `assets/pets_a.*`, `pets_b.*`, `pets_c.*` | see petkit |
 
 Old farm sets (`farm*`, `launch*`, `shops*`, old `bars1`) may be mined for parts, such as trees, fence and egg, and are deleted when nothing uses them.
+
+### Who edits what while several teams work
+
+- **Variety team:** `src/data.js`, `src/core.js`, `tools/test-core.js`, `tools/sim/run.js` (from the moment the first rules are finished until everything is joined), `src/finishes.js`, `src/dragons-b.js`, `src/ui-variety.js`, `assets/dragons_b.*`, `assets/cards2.webp`, `art/blender/dragons_b.py`. The park integrator uses the core as it is and reports problems instead of editing those files. Its API only gains things.
+- Always read lists (dragons, finishes, sizes, egg titles, trails, weights, pets) from `EGG.data`; never count on a fixed number.
