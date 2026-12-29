@@ -280,3 +280,5 @@ Old farm sets (`farm*`, `launch*`, `shops*`, old `bars1`) may be mined for parts
 
 - **Variety team:** `src/data.js`, `src/core.js`, `tools/test-core.js`, `tools/sim/run.js` (from the moment the first rules are finished until everything is joined), `src/finishes.js`, `src/dragons-b.js`, `src/ui-variety.js`, `assets/dragons_b.*`, `assets/cards2.webp`, `art/blender/dragons_b.py`. The park integrator uses the core as it is and reports problems instead of editing those files. Its API only gains things.
 - Always read lists (dragons, finishes, sizes, egg titles, trails, weights, pets) from `EGG.data`; never count on a fixed number.
+- **Hero team:** `art/blender/hero.py`, `assets/hero.*`, `assets/hero_face.webp` are being reworked by their own small team after the owner's feedback. Use them as they are; do not edit them.
+- **Pet sizes** changed late (section 7, eight sizes from TEENY to TITANIC). If the core still has an older size table, whoever joins the game brings it up to date.
