@@ -3,7 +3,7 @@
 The new game loads GLB files, so it needs http; a double-clicked file does not work.
 
     node tools/shots.js --serve            # http://127.0.0.1:8080/next.html   the game
-                                           # http://127.0.0.1:8080/__engine    only the farm, no rules and no menus
+                                           # http://127.0.0.1:8080/__engine    only the park, no rules and no menus
 
 Playwright must be findable: `export NODE_PATH=$(npm root -g)`.
 

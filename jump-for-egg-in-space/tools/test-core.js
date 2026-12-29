@@ -1,289 +1,327 @@
-// Tests for src/data.js and src/core.js. Run: node tools/test-core.js   (no packages needed)
+// Tests for src/data.js and src/core.js. Run: node tools/test-core.js [word]   (no packages needed; with a word: only the tests with it in their name)
 'use strict';
 const assert = require('assert');
 const D = require('../src/data.js'), C = require('../src/core.js');
-const T0 = 1.8e12; // a fixed "now"
+const T0 = 1.8e12, ROLLS = 300000; // a fixed "now"; eggs, throws or dragons for every check of a shown chance
 const tests = []; const test = (name, fn) => tests.push([name, fn]);
 const make = (save, seed, now) => C.create(save, now === undefined ? T0 : now, { rng: C.rng(seed || 1) });
-const v3 = o => Object.assign({ v: 3, t: T0, coins: 0, strength: 0, lifts: 0, best: 0, runBest: 0, throws: 0, perfect: 0, rebirths: 0, up: {}, trail: 0, trails: [0], pets: {}, paws: [], gifts: [], goal: D.GOALS.length }, o);
 const same = (a, b, msg) => assert.deepStrictEqual(a, b, msg);
-function egg(g, place, power) { assert(g.startThrow(place).ok, 'throw starts'); const r = g.resolveThrow(power === undefined ? 0.95 : power); return Object.assign({}, r, { egg: g.hatch() }); }
+const near = (a, b, part, msg) => assert(Math.abs(a - b) <= Math.abs(b) * part + 1e-9, `${msg || ''} ${a} is not near ${b}`);
+const S = g => g.view().save;
+const pet = (id, finish, size) => ({ id, finish: finish || 0, size: size || 0, lock: false, choice: 0 });
+// A game that is already somewhere: change its save by hand, load it again.
+function at(change, seed) { const o = JSON.parse(make('').save(T0)); o.throws = 50; o.lifts = 99; o.goal = D.GOALS.length; change(o); return make(o, seed); }
+const strong = (level, seed, change) => at(o => { o.best = o.run = o.strength = D.LEVELS[level].power * 1.05 + 1; if (change) change(o); }, seed);
+function toss(g, meter) { assert(g.startThrow().ok, 'throw starts'); return g.resolveThrow(meter === undefined ? 0.95 : meter); }
+function egg(g, meter) { const r = toss(g, meter); return Object.assign({}, r, { eggs: g.hatch() }); }
+// How far may a count be off? Five standard deviations: a true chance fails about once in two million runs.
+function chance(hits, n, p, what) { const want = n * p; assert(Math.abs(hits - want) <= 5 * Math.sqrt(want * (1 - p)) + 1, `${what}: ${hits} of ${n}, expected ${want.toFixed(1)}`); }
 
 // ---------- Tables ----------
-test('tables: 12 places, 12 weights, 12 trails, 78 pets with 18 bodies, none twice in a place', () => {
-  same([D.PLACES.length, D.BARS.length, D.TRAILS.length, D.PETS.length], [12, 12, 12, 78]);
-  same(new Set(D.PETS.map(p => p.body)).size, 18);
-  same(new Set(D.PETS.map(p => p.name)).size, 78);
-  D.PETS.forEach((p, i) => { same(p.id, i); same(new Set(p.colors).size, 3, p.name); p.colors.forEach(c => assert(/^#[0-9A-F]{6}$/i.test(c), p.name + c)); });
-  for (let z = 0; z < 12; z++) same(new Set(D.PETS.filter(p => p.place === z).map(p => p.body)).size, 6, D.PLACES[z].name);
-  same(D.BARS.map(b => b.gain), [1, 3, 8, 20, 50, 130, 350, 900, 2400, 6500, 18000, 50000]);
-  same(D.PLACES.map(p => p.h), [0, 100, 1500, 12e3, 1e5, 8e5, 6.5e6, 5e7, 4e8, 3.2e9, 2.5e10, 2e11]);
-  same(D.GOALS.length, 20);
+test('tables: 12 sections of 3 levels, 144 sky pets + 6 rebirth pets, 12 weights, 20 trails, 16 dragons in 4 finishes, 10 titles, 10 finishes, 4 sizes', () => {
+  same([D.SECTIONS, D.LEVELS, D.PETS, D.BARS, D.TRAILS, D.DRAGONS, D.DRAGON_FINISHES, D.TITLES, D.FINISHES, D.SIZES, D.RARITY].map(a => a.length), [12, 36, 150, 12, 20, 16, 4, 10, 10, 4, 6]);
+  D.LEVELS.forEach((l, i) => { same(l.i, i); same(l.name, D.SECTIONS[l.section].name + ' ' + ['I', 'II', 'III'][l.tier]); same(new Set(l.pets).size, 4); });
+  same(D.LEVELS.flatMap(l => l.pets).sort((a, b) => a - b), D.PETS.filter(p => !p.need).map(p => p.id), 'every sky pet has exactly one home');
+  same(D.PETS.filter(p => p.need).map(p => p.id), [72, 73, 74, 75, 76, 77]);
 });
-test('tables: every price list rises', () => {
-  for (const [k, u] of Object.entries(D.UPGRADES)) u.costs.forEach((c, i) => assert(!i || c > u.costs[i - 1], k + i));
-  D.TRAILS.forEach((t, i) => assert(!i || (t.cost > D.TRAILS[i - 1].cost && t.mult > D.TRAILS[i - 1].mult)));
+test('tables: every pet is its own: names, colours, bodies, add-ons, short lines', () => {
+  same(new Set(D.PETS.map(p => p.name)).size, 150); same(new Set(D.PETS.map(p => p.line)).size, 150); same(new Set(D.PETS.map(p => p.body)).size, 18);
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), far = (a, b) => Math.hypot(...rgb(a).map((x, i) => x - rgb(b)[i]));
+  D.PETS.forEach((p, i) => { same(p.id, i); same(new Set(p.colors).size, 3, p.name); p.colors.forEach(c => assert(/^#[0-9A-F]{6}$/i.test(c), p.name + c)); assert(p.name.length <= 18 && p.line.length <= 45, p.name);
+    p.parts.forEach(a => assert(D.ADDONS[a], p.name + ' ' + a)); assert(p.inc > 0, p.name); assert(!/\b(hens?|farm\w*|barn|coop)\b/i.test(p.name + p.line), p.name); });
+  D.LEVELS.forEach(l => same(new Set(l.pets.map(id => D.PETS[id].body)).size, 4, l.name + ': a body twice in a level'));
+  D.SECTIONS.forEach((s, z) => { const P = D.PETS.filter(p => p.section === z); same(P.length, 12);
+    P.forEach(p => { const twins = P.filter(q => q.body === p.body && q !== p); assert(twins.length < 2, s.name + p.body); twins.forEach(q => { assert(far(p.colors[0], q.colors[0]) > 90, p.name + ' looks like ' + q.name); assert.notDeepStrictEqual(p.parts, q.parts); }); }); });
 });
 test('tables: saved ids still mean the same pets as in the old game', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '../game.js'), 'utf8');
-  const a = src.indexOf('const ZONES = ['), b = src.indexOf('const INV_MAX');
+  const src = require('fs').readFileSync(process.env.OLD_GAME || require('path').join(__dirname, '../game.js'), 'utf8'), a = src.indexOf('const ZONES = ['), b = src.indexOf('const INV_MAX');
   if (a < 0 || b < 0) return; // the old game.js has been removed
-  const old = require('vm').runInNewContext(src.slice(a, b) + ';PETS.map(p => p.n)', {});
-  // Only these were renamed, on purpose (DESIGN.md milestone 5).
-  const renamed = [10, 16, 22, 28, 35, 58, 59, 71];
-  same([...old].map((n, i) => (n === D.PETS[i].name ? -1 : i)).filter(i => i >= 0), renamed);
+  const old = [...require('vm').runInNewContext(src.slice(a, b) + ';PETS.map(p => p.n)', {})], renamed = [10, 16, 22, 28, 35, 58, 59, 71]; // renamed on purpose
+  same(old.length, 78); same(old.map((n, i) => (n === D.PETS[i].name ? -1 : i)).filter(i => i >= 0), renamed);
+  // The old Backyard and Treetops are Big City, Cloud Nine and Jet Stream are Clouds.
+  for (let i = 0; i < 12; i++) same([D.PETS[i].section, D.PETS[i + 12].section], [0, 1]);
+});
+test('tables: every price list and every level rises; a dearer trail is a better trail', () => {
+  const up = (a, what) => a.forEach((x, i) => i && assert(x > a[i - 1], what + ' ' + i));
+  for (const k of Object.keys(D.UPGRADES)) up(D.UPGRADES[k].costs, k);
+  up(D.LEVELS.map(l => l.power), 'power'); up(D.LEVELS.map(l => l.m), 'height'); up(D.BARS.map(b => b.gain), 'gain'); up(D.TITLES.map(t => t.at), 'titles');
+  up(D.TRAIL_ORDER.map(i => D.TRAILS[i].cost), 'trail price'); up(D.TRAIL_ORDER.map(i => D.TRAILS[i].mult), 'trail strength');
+  same(D.TRAILS.slice(0, 12).map(t => t.key), ['cloud', 'ocean', 'cherry', 'lava', 'frost', 'storm', 'gold', 'rainbow', 'galaxy', 'neon', 'candy', 'secret'], 'saved trail numbers');
+  for (const rows of [D.FINISHES, D.SIZES, D.DRAGONS, D.DRAGON_FINISHES]) { const r = rows.filter(f => f.oneIn); up(r.map(f => f.oneIn), 'rarer'); up(r.map(f => f.x || f.luck), 'better'); assert(r.reduce((n, f) => n + 1 / f.oneIn, 0) < 1); }
+  same(D.TITLES.map(t => t.at), [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]);
+});
+test('tables: goals are short and can be reached', () => D.GOALS.forEach(q => assert(q.text.length <= 24 && q.need[1] > 0 && q.at, q.text)));
+
+// ---------- Text ----------
+test('text: short, rounded down, never NaN', () => {
+  same([0, 5, 999, 1000, 1234, 1500, 2e6, 4160, 999999, 1e15, -3, NaN].map(C.fmt), ['0', '5', '999', '1K', '1.23K', '1.5K', '2M', '4.16K', '999K', '1Qa', '0', '0']);
+  same([C.fmtCash(4160), C.fmtRate(231), C.fmtRate(1.55), C.fmtPerSec(9)], ['$4.16K', '231', '1.5', '$9/s']);
+  same([1, 1.4667, 4, 199.6, 4000, 20833, 1.5e6, 0].map(C.fmtOneIn), ['1 in 1', '1 in 1.4', '1 in 4', '1 in 200', '1 in 4,000', '1 in 20,800', '1 in 1.5M', '']);
+  same([0, 150, 12000, 5.5e10, 1300 * D.LY].map(C.fmtHeight), ['0 m', '150 m', '12 km', '55M km', '1,300 light years']);
+});
+test('text: every price shows exactly as it is', () => {
+  const val = t => { const m = /^([\d.]+)(\D*)$/.exec(t); return +m[1] * 1000 ** ['', 'K', 'M', 'B', 'T', 'Qa'].indexOf(m[2]); };
+  for (const c of [...D.TRAILS.map(t => t.cost), ...Object.values(D.UPGRADES).flatMap(u => u.costs)]) near(val(C.fmt(c)), c, 1e-9);
+});
+test('names: size, finish, pet; dragons with their finish', () => {
+  same([C.petName(pet(0)), C.petName(pet(0, 1)), C.petName(pet(0, 9, 3)), C.dragonName(1, 0), C.dragonName(1, 1)], ['Pebble Pup', 'Gold Pebble Pup', 'COLOSSAL Galaxy Pebble Pup', 'Frost Dragon', 'Golden Frost Dragon']);
+});
+test('ladder: place and power are each other\'s inverse, levels start on whole numbers, height never falls', () => {
+  D.LEVELS.forEach((l, i) => { near(C.posOf(l.power), i, 1e-6); same(C.levelOf(l.power), i); if (i) same(C.levelOf(l.power * 0.999), i - 1); });
+  let h = -1; for (let x = 0; x < 35.9; x += 0.01) { near(C.posOf(C.powerAt(x)), x, 0.002); const y = C.heightAt(x); assert(y >= h && isFinite(y)); h = y; }
 });
 
-// ---------- Numbers ----------
-test('fmt: short, rounded down, never NaN', () => {
-  const t = { 0: '0', 7.9: '7', 999: '999', 1000: '1K', 1234: '1.23K', 1500: '1.5K', 12345: '12.3K', 999999: '999K', 1e6: '1M', 2.5e10: '25B', 1.3e12: '1.3T', 1e15: '1Qa', 999999999999: '999B', 1e30: '1No', 1e33: '1Dc' };
-  for (const k in t) same(C.fmt(+k), t[k], k);
-  same(C.fmt(NaN), '0'); same(C.fmt(-5), '0'); same(C.fmt(undefined), '0'); same(C.fmt(Infinity), '∞'); assert(/^\d\.?\d*e\d+$/.test(C.fmt(1e45)));
-  same(C.fmtRate(6.66), '6.6'); same(C.fmtRate(2), '2'); same(C.fmtRate(1500), '1.5K');
-});
-test('fmt: every price shows exactly as it is', () => {
-  const back = s => { const m = /^([\d.]+)([A-Za-z]*)$/.exec(s); return +m[1] * 1000 ** ['', 'K', 'M', 'B', 'T', 'Qa'].indexOf(m[2]); };
-  const all = [...Object.values(D.UPGRADES).flatMap(u => u.costs), ...D.TRAILS.map(t => t.cost)];
-  for (const c of all) assert(Math.abs(back(C.fmt(c)) - c) <= c * 1e-9, c + ' ' + C.fmt(c));
-});
-test('fmtHeight: metres, then kilometres', () => {
-  same([0, 34, 1500, 12e3, 8e5, 6.5e6, 5e7, 2e11].map(C.fmtHeight), ['0 m', '34 m', '1,500 m', '12 km', '800 km', '6,500 km', '50,000 km', '200M km']);
-});
-test('heights: position and height are each other\'s inverse, places start on whole numbers', () => {
-  D.PLACES.forEach((p, z) => { assert(Math.abs(C.heightPos(p.h) - z) < 1e-9, p.name); same(C.placeOf(p.h), z); if (z) same(C.placeOf(p.h - 1), z - 1); });
-  for (let p = 0.05; p < 11.95; p += 0.1) { assert(Math.abs(C.heightPos(C.posHeight(p)) - p) < 1e-6, String(p)); same(C.placeOf(C.posHeight(p)), Math.floor(p)); }
-  assert(C.heightPos(1e30) < 12); same(C.skyY(D.PLACES[3].h), 126);
-});
-
-// ---------- Lifting and buying ----------
-test('lift: x2 on the mat, every 10th is a mega lift worth 5', () => {
-  const g = make(''); let sum = 0;
-  for (let i = 1; i <= 10; i++) { const r = g.tapLift(true); same(r.beat, i); same(r.mega, i === 10); sum += r.gain; }
-  same(sum, 9 * 2 + 10); same(g.view().strength, 28); same(g.tapLift(false).gain, 1);
+// ---------- Lifting, buying ----------
+test('lift: every 10th is a mega lift worth 5, none during a throw', () => {
+  const g = make(''); let sum = 0; for (let i = 1; i <= 20; i++) { const r = g.tapLift(); same([r.beat, r.mega], [(i - 1) % 10 + 1, i % 10 === 0]); sum += r.gain; }
+  same(sum, 5 * 28); same(g.view().strength, sum); g.startThrow(); same(g.tapLift(), null); g.cancelThrow(); assert(g.tapLift());
 });
 test('buy: price is taken, level goes up, and it says why not', () => {
-  const g = make(v3({ coins: 460, best: 200, throws: 3 }));
-  same(g.buy('bar'), { ok: true, key: 'bar', level: 1, cost: 50 });
-  same(g.view().coins, 410); same(g.view().perLift, 3);
-  same(g.buy('bar').ok, true); same(g.view().coins, 10);
-  same(g.buy('bar').why, 'coins'); same(g.buy('arm').why, 'locked'); same(g.buy('nonsense').why, 'unknown'); same(g.buy('__proto__').why, 'unknown'); same(g.buy('trail', 99).why, 'max');
-  same(g.view().coins, 10);
+  const g = strong(12, 1, o => { o.cash = 1e6; }), cost = D.UPGRADES.power.costs[0]; same(g.buy('power'), { ok: true, key: 'power', level: 1, cost }); same(S(g).cash, 1e6 - cost);
+  same(g.buy('nonsense').why, 'unknown'); same(g.buy('triple').why, 'locked'); S(g).cash = 0; same(g.buy('bar').why, 'cash'); same(make('').buy('luck').why, 'locked');
+  S(g).cash = 1e60; for (let i = 0; i < 30; i++) for (const k of Object.keys(D.UPGRADES)) g.buy(k); for (const k of Object.keys(D.UPGRADES)) { same(S(g).up[k], D.UPGRADES[k].costs.length, k); same(g.buy(k).why, 'max'); }
+  same(g.view().nextBar, null); same(g.view().eggs, 3); same(g.view().pen.slots, 5 + D.UPGRADES.slots.costs.length);
 });
-test('buy: stops at the last level', () => {
-  const g = make(v3({ coins: 1e50, best: 3e11 }));
-  for (const [k, u] of Object.entries(D.UPGRADES)) { for (let i = 0; i < u.costs.length; i++) assert(g.buy(k).ok, k); same(g.buy(k).why, 'max'); }
-  for (let i = 1; i < 12; i++) assert(g.buy('trail').ok);
-  same(g.buy('trail').why, 'max');
-  const v = g.view(); assert(v.shop.every(r => r.cost === null && !r.can)); same(v.nextTrail, -1); same(v.perLift, 50000 * 7.5);
+test('trails: the shop goes up by price, the best owned one gives the power, any owned one can be worn', () => {
+  const g = strong(3, 1, o => { o.cash = 1e60; }); let last = 0;
+  for (let n = 0; n < 20; n++) { const i = g.view().nextTrail, r = g.buy('trail'); same([r.ok, r.level], [true, i]); assert(r.cost > last); last = r.cost; same(g.view().trailMult, D.TRAILS[i].mult); same(S(g).trail, i); }
+  same([g.view().nextTrail, g.buy('trail').why, g.buy('trail', 3).why], [-1, 'max', 'owned']); assert(g.wear(12).ok); same([S(g).trail, g.view().trailMult], [12, 30]);
+  const h = strong(3, 1, o => { o.cash = 1e60; o.trails = [11]; }); h.buy('trail', 0); same([S(h).trail, h.view().trailMult], [11, 30], 'a weaker trail bought later is not put on');
+  same(g.view().trails.map(t => t.i), D.TRAIL_ORDER);
 });
-test('trails: the best owned one gives the power, any owned one can be worn', () => {
-  const g = make(v3({ coins: 2000, best: 200, trails: [0] }));
-  assert(g.buy('trail').ok && g.buy('trail').ok);
-  same(g.view().trail, 2); same(g.view().perLift, 1.45);
-  assert(g.equip(0).ok); same(g.view().perLift, 1.45); same(g.equip(7).ok, false); same(g.buy('trail', 1).why, 'owned');
-});
-test('auto lift: half a lift a second for each level', () => {
-  const g = make(v3({ up: { auto: 2 }, best: 2e4 })); let n = 0;
-  for (let i = 0; i < 100; i++) { const r = g.tick(0.1); if (r) n += r.n; }
-  assert(n === 10 || n === 9, String(n)); same(g.view().strength, n);
+test('auto lift: 2 a second once bought, can be switched off, stops during a throw', () => {
+  const g = strong(8, 1, o => { o.up.auto = 1; }); let n = 0; for (let i = 0; i < 100; i++) { const r = g.tick(0.1); if (r) n += r.n; } assert(n >= 19 && n <= 20, String(n));
+  g.setLook({ auto: false }); same(g.tick(5), null); g.setLook({ auto: true }); g.startThrow(); same(g.tick(5), null);
 });
 test('tick: pays income, ignores nonsense', () => {
-  const g = make(v3({ pets: { 0: 0 } })); g.tick(1); same(g.view().coins, 2);
-  g.tick(-5); g.tick(NaN); g.tick(undefined); same(g.view().coins, 2);
-  g.tick(1e9); same(g.view().coins, 12); // one frame can never be a long holiday
+  const g = strong(5, 1, o => { o.bag = [0]; }), inc = g.view().income; same(inc, D.PETS[0].inc); g.tick(2); near(S(g).cash, 2 * inc, 1e-9); for (const x of [NaN, -5, undefined]) g.tick(x); near(S(g).cash, 2 * inc, 1e-9); g.tick(1e9); near(S(g).cash, 7 * inc, 1e-9);
 });
 
-// ---------- Throwing ----------
-test('throw: first egg lands in the Backyard and hatches a new pet', () => {
-  const g = make(''); for (let i = 0; i < 12; i++) g.tapLift(true);
-  same(g.startThrow(3).ok, false); const r = egg(g, null);
-  same(r.place, 0); same(r.egg.isNew, true); same(r.newPlace, true); same(r.egg.full, true); same(g.view().petCount, 1);
-  assert(g.view().income > 0 && g.view().coins > 0);
+// ---------- The throw ----------
+test('throw: works at once in a new game, lands in Big City I, hatches a new pet', () => {
+  const g = make(''); for (let i = 0; i < 5; i++) g.tapLift(); const r = egg(g, 1);
+  same([r.level, r.name, r.grade, r.blitz, r.firsts, r.newLevel, r.newSection, r.newBest], [0, 'Big City I', 2, [], [0], true, true, true]); same(r.eggs.length, 1); assert(r.eggs[0].isNew && r.eggs[0].pet.level === 0); assert(r.h > 0);
 });
-test('throw: a better bounce goes higher; perfect and great are named', () => {
-  const at = p => { const g = make(v3({ strength: 1e4, throws: 1 }), 5); g.startThrow(); return g.resolveThrow(p); };
-  assert(at(0).h < at(0.4).h && at(0.4).h < at(0.75).h && at(0.75).h < at(1).h);
-  same([0, 0.69, 0.7, 0.89, 0.9, 1].map(C.grade), [0, 0, 1, 1, 2, 2]);
-  assert(at(1).h <= 1e4 * 1.25 * 1.05 && at(0).h >= 1e4 * 0.55 * 0.95);
+test('throw: a better meter goes higher; PERFECT is named; odd meters are harmless', () => {
+  const h = m => { let sum = 0; for (let i = 0; i < 40; i++) sum += toss(strong(20, i + 1, o => { o.run = 0; }), m).pos; return sum; };
+  const a = [0, 0.3, 0.69, 0.75, 1].map(h); a.forEach((x, i) => i && assert(x > a[i - 1], a.join()));
+  same([0.1, 0.75, 0.95].map(C.grade), [0, 1, 2]); for (const m of [NaN, undefined, -4, 99]) assert(isFinite(toss(strong(5), m).pos));
 });
-test('throw: order is enforced, a second egg cannot fly', () => {
-  const g = make(''); same(g.resolveThrow(1), null); same(g.hatch(), null); same(g.pickup(0), null);
-  g.startThrow(); g.cancelThrow(); same(g.resolveThrow(1), null);
-  g.startThrow(); g.resolveThrow(1); same(g.startThrow().ok, false); same(g.rebirth().ok, false); assert(g.hatch()); same(g.hatch(), null);
+test('throw: order is enforced, cancel gives the clover back', () => {
+  const g = strong(5, 1, o => { o.clovers = 2; }); same(g.resolveThrow(1), null); same(g.hatch(), null); same(g.boost(0).ok, false);
+  g.startThrow(); same(g.clover(true).left, 1); g.cancelThrow(); same(g.view().clovers, 2); same(g.resolveThrow(1), null);
+  toss(g); same(g.startThrow().ok, false); same(g.resolveThrow(1), null); assert(g.hatch()); same(g.hatch(), null); assert(g.startThrow().ok);
 });
-test('picker: every reached place can be chosen and the egg always stays inside it', () => {
-  const g = make(v3({ best: 3e11, runBest: 3e11, strength: 1e12, throws: 50 }), 9);
-  same(g.view().stops.length, 12);
-  for (let z = 0; z < 12; z++) for (let i = 0; i < 60; i++) { const r = egg(g, z, i % 6 / 5); same(r.place, z); same(C.placeOf(r.h), z); same(r.egg.pet.place, z); }
-  same(g.startThrow(12).ok, false); same(g.startThrow(-1).ok, false);
+test('blitz: tears through every level below, and lists the ones reached for the first time', () => {
+  const g = strong(14, 3, o => { o.best = o.run = D.LEVELS[11].power * 1.01; }), r = toss(g, 1); assert(r.level >= 14); same(r.blitz, [...Array(r.level).keys()]); same(r.firsts[0], 12); same(r.firsts[r.firsts.length - 1], r.level); same(r.clovers, 1, 'one new section, one clover');
 });
-test('picker: only places reached in this run; the default never falls back a place', () => {
-  const g = make(v3({ best: 5e7, runBest: 1600, strength: 1600, throws: 20 }), 3);
-  same(g.view().stops.length, 3); same(g.startThrow(3).ok, false);
-  for (let i = 0; i < 40; i++) assert(egg(g, null, 0).place >= 2);
+test('throw: a bad throw never falls below the level you had', () => { for (let i = 0; i < 300; i++) assert(toss(strong(17, i + 1), 0).level >= 17); });
+test('aim: any level ever reached, always lands there, never counts as a new height', () => {
+  for (let i = 0; i < 300; i++) { const l = i % 21, g = strong(20, i + 1, o => { o.strength = 1; o.run = 0; }), best = S(g).best; assert(g.aim(l).ok); same(g.view().expect, l); const r = toss(g, (i % 11) / 10); same([r.level, r.newBest, r.firsts.length, S(g).best, S(g).run], [l, false, 0, best, 0]); assert(Math.floor(r.pos) === l); same(g.hatch()[0].pet.level, l); }
+  const g = strong(10); same([g.aim(11).ok, g.aim(-1).ok, g.aim('x').ok, make('').aim(0).ok], [false, false, false, false]); assert(g.aim(null).ok);
 });
-test('pickups: 6-8 feathers, luck stops at x1.5, each counts once, no height from them', () => {
-  for (let s = 0; s < 40; s++) {
-    const g = make(v3({ pets: { 0: 0 }, strength: 10, throws: 1 }), s); g.startThrow(); const r = g.resolveThrow(0.5), best = g.view().best;
-    const f = r.pickups.filter(p => p.kind === 'feather').length, c = r.pickups.filter(p => p.kind === 'coins').length;
-    assert(f >= 6 && f <= 8 && c >= 2 && c <= 3, f + ' ' + c); r.pickups.forEach((p, i) => assert(p.t > 0 && p.t < 1 && Math.abs(p.x) <= 1 && (!i || p.t > r.pickups[i - 1].t)));
-    let luck = 1; r.pickups.forEach((_, i) => { const q = g.pickup(i); if (q.luck) luck = q.luck; same(g.pickup(i), null); });
-    assert(Math.abs(luck - (1 + 0.05 * f)) < 1e-9 && luck <= 1.5); same(g.view().best, best);
+test('aim: ends when its last pet is found; an empty aim gives way to a new level, a hunt does not', () => {
+  const all = o => { o.dex = [...o.dex].join(''); const d = o.dex.match(/.{4}/g); D.LEVELS[2].pets.forEach(id => { d[id] = '0001'; }); o.dex = d.join(''); };
+  let g = strong(10, 1, o => { all(o); o.strength = D.LEVELS[12].power; }); g.aim(2); same(g.startThrow().aim, null);
+  g = strong(10, 1, o => { o.strength = D.LEVELS[12].power; }); g.aim(2); same(g.startThrow().aim, 2);
+  g = strong(10, 1, all); g.aim(2); same(g.startThrow().aim, 2, 'nothing new in reach: keep collecting finishes');
+  g = strong(10, 5); g.aim(4); let n = 0; while (S(g).aim === 4 && n < 200) { egg(g); n++; } same(g.view().index[1].levels[1].found, 4); assert(n <= 24, String(n));
+});
+test('2x buttons: 2 or 3 up and 2 or 3 down, 1.2 to 1.6 seconds, never two at once, inside the picture', () => {
+  const seen = new Set(), lives = [];
+  for (let i = 0; i < 3000; i++) { const r = toss(strong(5, i + 1)); for (const ph of ['up', 'down']) { const b = r.boosts.filter(x => x.phase === ph); seen.add(ph + b.length); assert(b.length === 2 || b.length === 3); let end = 0;
+    b.forEach(x => { lives.push(x.life); assert(x.at >= end + 0.05, 'overlap'); end = x.at + x.life; assert(x.life >= 1.2 && x.life <= 1.6 && Math.abs(x.x) <= 1 && x.y > 0 && x.y < 1); }); assert(end <= r.time[ph] + 1e-9); } same(r.boosts.map(x => x.i), r.boosts.map((_, k) => k)); assert(r.time.up + 0.8 <= 5 && r.time.dragon <= 4.2); }
+  same(seen.size, 4); assert(new Set(lives).size > 150 && Math.max(...lives) > 1.45, 'the lives differ');
+});
+test('luck: every tapped button doubles it once, the title follows, and nothing gives the dragon away early', () => {
+  let withDragon = 0;
+  for (let i = 0; i < 300; i++) {
+    const g = strong(9, i + 1, o => { o.clovers = 1; o.up.luck = i % 3; }), base = 1 + 0.25 * (i % 3); let L = base; same(g.startThrow().luck, base); if (i % 2) { L *= 10; same(g.clover(true).luck, L); }
+    const r = g.resolveThrow(0.9); same(r.luck, L); same(r.title, C.titleOf(L)); let title = r.title;
+    const tap = b => { const x = g.boost(b.i); L *= 2; near(x.luck, L, 1e-9); same([x.title, x.name, x.up], [C.titleOf(L), D.TITLES[C.titleOf(L)].name, C.titleOf(L) > title]); title = x.title; same(g.boost(b.i).ok, false); };
+    r.boosts.filter(b => b.phase === 'up').forEach(tap);
+    if (r.dragon) { withDragon++; const x = g.dragonLuck(); near(x.was, L, 1e-9); L *= r.dragon.luck; near(x.luck, L, 1e-9); title = x.title; } same(g.dragonLuck().ok, false);
+    r.boosts.filter(b => b.phase === 'down').forEach(tap); near(S(g).air.luck * 2 ** S(g).air.taps * base, L, 1e-9); same(g.boost(99).ok, false);
   }
+  assert(withDragon > 250); same([1, 1.99, 2, 511, 512, 1e9].map(C.titleOf), [0, 0, 1, 8, 9, 9]);
+});
+test('eggs: 1, 2 or 3 at a time, Double and Triple can be switched off and survive a rebirth', () => {
+  const g = strong(12, 1, o => { o.cash = 1e12; }); same(g.startThrow().eggs, 1); g.cancelThrow(); g.buy('double'); same(g.view().eggs, 2); g.buy('triple'); same(egg(g).eggs.length, 3);
+  g.setLook({ multi: false }); same(egg(g).eggs.length, 1); g.setLook({ multi: true }); assert(g.rebirth().ok); same(g.view().eggs, 3);
 });
 test('an egg in the air survives closing the game', () => {
-  const g = make(v3({ strength: 5000, throws: 9 })); g.startThrow(); const r = g.resolveThrow(1);
-  const h = make(g.save(T0), 4); same(h.view().air, true); const e = h.hatch(); same(e.place, r.place); same(h.view().petCount, 1);
+  const g = strong(9, 4, o => { o.up.double = 1; }), r = toss(g); g.boost(0); const h = make(g.save(T0), 7); same(h.view().air, { level: r.level, eggs: 2 }); same(h.boost(0).ok, false); same(h.dragonLuck().ok, false); same(h.startThrow().ok, false); same(h.hatch().length, 2); same(h.view().air, null);
 });
 
-// ---------- Pets ----------
-test('repeat rule: 4 repeats fill the paw prints, the next egg there is always new', () => {
-  let checked = 0;
-  for (let s = 0; s < 60; s++) {
-    const g = make(v3({ best: 50, runBest: 50, strength: 50, throws: 9 }), s); let paws = 0;
-    while (g.view().pages[0].found < 6) { const sure = paws === 4, e = egg(g, 0).egg; if (sure) { same(e.isNew, true); checked++; } assert(e.paws <= 4); if (!e.isNew) same(e.paws, Math.min(4, paws + 1)); paws = e.paws; }
-    assert(g.view().throws <= 9 + 30, 'six pets in at most 30 eggs'); same(g.view().pages[0].paws, 0);
-  }
-  assert(checked > 100, String(checked));
+// ---------- Dragons ----------
+test('dragons: the third throw of a new game always meets the Jungle Dragon, first meetings pay', () => {
+  for (let i = 1; i < 60; i++) { const g = make('', i); let r; for (let n = 1; n <= 3; n++) { r = toss(g, 0.5); if (n < 3) same(r.dragon, null, 'the first two throws stay simple'); g.hatch(); } same([r.dragon.key, r.dragon.finish, r.dragon.isNew], ['jungle', 0, true]); assert(r.dragon.pay >= 15); }
 });
-test('stars: each repeat adds 20%, the 5th turns the pet golden, golden pets make room for others', () => {
-  const g = make(v3({ best: 50, runBest: 50, strength: 50, throws: 9, pets: { 0: 4, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } }), 2);
-  let e; do { e = egg(g, 0).egg; } while (e.pet.id !== 0);
-  same([e.stars, e.golden, e.full], [5, true, true]); same(g.view().pets[0].golden, true); same(g.view().pages[0].odds[0], 0);
-  const m = g.view().pets[0].income / 1.05; assert(Math.abs(m - 4) < 1e-9, String(m)); // 2 a second, doubled, on a full page
-  for (let i = 0; i < 25; i++) { const x = egg(g, 0).egg; assert(x.pet.id !== 0); same(x.bonus, 0); }
-  same(g.view().pages[0].gold, 6); assert(egg(g, 0).egg.bonus > 0); // all golden: repeats pay coins
+test('dragons: the book counts each finish once, and the row says what the slam shows', () => {
+  const g = strong(9, 8); let paid = 0, news = 0; for (let i = 0; i < 4000; i++) { const cash = S(g).cash, d = toss(g).dragon; if (d) { same(d.full, C.dragonName(d.i, d.finish)); same(d.oneIn, D.DRAGONS[d.i].oneIn * (D.DRAGON_FINISHES[d.finish].oneIn || 1)); near(d.luck, D.DRAGONS[d.i].luck * D.DRAGON_FINISHES[d.finish].luck, 1e-9); assert(d.isNew === d.pay > 0); near(S(g).cash - cash, d.pay, 1e-6); if (d.isNew) news++; } S(g).air = null; }
+  const v = g.view(); same([v.dragonCount, v.dragonTotal], [news, 64]); same(v.dragons.flatMap(d => d.finishes).filter(f => f.met).length, news); assert(news > 25); const h = make(g.save(T0)); same(h.view().dragonCount, news);
 });
-test('chances: what the album shows is what the dice do', () => {
-  const g = make(v3({ best: 50, runBest: 50, strength: 50, throws: 9, up: { luck: 5 } }), 7), want = g.view().pages[0].odds; let secret = 0; const n = 20000, base = v3({ best: 50, runBest: 50, strength: 50, throws: 9, up: { luck: 5 } }), dice = C.rng(11);
-  assert(Math.abs(want.reduce((a, b) => a + b) - 1) < 1e-9);
-  for (let i = 0; i < n; i++) { const h = C.create(base, T0, { rng: dice }); if (egg(h, 0).egg.pet.r === 5) secret++; }
-  assert(Math.abs(secret / n - want[5]) < 0.012, secret / n + ' vs ' + want[5]);
-});
-test('pen: only the best 3 pets earn until the pen grows', () => {
-  const g = make(v3({ pets: { 0: 0, 1: 0, 2: 0, 3: 0 }, coins: 1e6, best: 2e4 }));
-  same(g.view().income, 2 * (2 + 4 + 8)); assert(g.buy('slots').ok); same(g.view().income, 30);
-});
-test('album: 3 of 6 pays once, 6 of 6 lights the lamp and adds 5% coins for good', () => {
-  const g = make(v3({ pets: { 0: 0, 1: 0, 2: 0 } })); assert(Math.abs(g.view().pages[0].gift - 14 * 180) < 1e-9);
-  same(g.claim('page', 0).ok, true); same(g.claim('page', 0).ok, false); same(g.claim('page', 1).ok, false); same(g.claim('page', 99).ok, false);
-  const h = make(v3({ pets: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } })); same(h.view().pages[0].lamp, true);
-  assert(Math.abs(h.view().income - 2 * (40 + 16 + 8) * 1.05) < 1e-9);
+test(`chances: dragons and their finishes, ${ROLLS} throws`, () => {
+  const g = strong(9, 21), s = S(g), n = D.DRAGONS.map(() => 0), f = D.DRAGON_FINISHES.map(() => 0); let any = 0;
+  for (let i = 0; i < ROLLS; i++) { g.startThrow(); const d = g.resolveThrow(0.5).dragon; s.air = null; if (d) { n[d.i]++; f[d.finish]++; any++; } }
+  D.DRAGONS.forEach((d, i) => chance(n[i], ROLLS, 1 / d.oneIn, d.name)); D.DRAGON_FINISHES.forEach((x, i) => i && chance(f[i], any, 1 / x.oneIn, x.name)); near(C.dragonOdds().reduce((a, b) => a + b, 0), any / ROLLS, 0.01);
 });
 
-// ---------- Rebirth ----------
-test('rebirth: opens at Low Orbit in this run, keeps and resets the right things', () => {
-  const up = { bar: 5, arm: 3, magnet: 2, luck: 2, slots: 1, auto: 1 }, base = { best: 9e5, throws: 30, coins: 5e5, strength: 4e5, up, trails: [0, 1, 2], pets: { 3: 2, 20: 0 } };
-  same(make(v3(Object.assign({}, base, { runBest: 7e5 }))).rebirth().why, 'height');
-  const g = make(v3(Object.assign({}, base, { runBest: 9e5 }))); same(g.view().rebirth.ready, true);
-  const r = g.rebirth(); same([r.ok, r.n, r.pet.name, r.str, r.coin, r.helmet], [true, 1, 'Phoenix Chick', 1.5, 1.5, 1]);
-  const s = JSON.parse(g.save(T0));
-  same([s.coins, s.strength, s.runBest, s.best], [0, 0, 0, 9e5]); same(s.up, { bar: 0, arm: 0, magnet: 0, luck: 2, slots: 1, auto: 0 });
-  same(s.trails, [0, 1, 2]); same(s.pets, { 3: 2, 20: 0, 72: 0 });
-  same(g.view().rebirth.place, 6); same(g.view().rebirth.ready, false); same(g.rebirth().ok, false);
+// ---------- The hatch ----------
+function roll(level, luck, seed, eggs) { // hatches ROLLS eggs through the real hatch() -> counts
+  const g = strong(level, seed), s = S(g), out = { pet: D.PETS.map(() => 0), finish: D.FINISHES.map(() => 0), size: D.SIZES.map(() => 0) }; s.dex.fill(1); // everything found, so the promise of a new pet stays out of it
+  for (let i = 0; i < eggs; i += 3) { s.air = { level, eggs: 3, luck, taps: 0 }; s.bag.length = 0; for (const x of g.hatch()) { out.pet[x.pet.id]++; out.finish[x.finish]++; out.size[x.size]++; } }
+  return out;
+}
+test(`chances: what the index shows for pets, finishes and sizes, ${ROLLS} plain eggs in each kind of level`, () => {
+  for (const level of [0, 16, 35]) { const c = roll(level, 1, 31 + level, ROLLS); D.LEVELS[level].pets.forEach(id => chance(c.pet[id], ROLLS, 1 / D.PETS[id].oneIn, D.PETS[id].name)); same(c.pet.reduce((a, b) => a + b, 0), ROLLS);
+    D.FINISHES.forEach((f, i) => i && chance(c.finish[i], ROLLS, 1 / f.oneIn, f.name)); D.SIZES.forEach((f, i) => i && chance(c.size[i], ROLLS, 1 / f.oneIn, f.name)); }
 });
-test('rebirth: one place further each time, pets at 1 2 3 5 7 10, multipliers never fall', () => {
-  const g = make(v3({ throws: 5 })), got = []; let str = 1;
-  for (let n = 1; n <= 16; n++) {
-    const need = g.view().rebirth.need; if (n <= 7) same(need, D.PLACES[4 + n].h); else assert(need >= 4e11);
-    const h = make(Object.assign(JSON.parse(g.save(T0)), { runBest: need, best: need })); const r = h.rebirth(); assert(r.ok && r.str > str); str = r.str; if (r.pet) got.push(n);
-    Object.assign(g, h);
-  }
-  same(got, [1, 2, 3, 5, 7, 10]); same(g.view().pets[72].golden, true); // rebirth pets earn a star at each rebirth
+test(`chances: every one of the 144 sky pets against its own '1 in N', ${ROLLS} plain eggs over the 36 levels`, () => {
+  const n = Math.floor(ROLLS / 108) * 3; D.LEVELS.forEach(l => { const c = roll(l.i, 1, 900 + l.i, n); l.pets.forEach(id => chance(c.pet[id], n, 1 / D.PETS[id].oneIn, D.PETS[id].name)); });
+});
+test(`chances: with luck x32 and x5,000 the dice do what petOdds, finishOdds and sizeOdds say, ${ROLLS} eggs each`, () => {
+  for (const [level, luck] of [[4, 32], [2, 5000]]) { const c = roll(level, luck, 77 + luck, ROLLS); D.LEVELS[level].pets.forEach((id, k) => chance(c.pet[id], ROLLS, C.petOdds(level, luck)[k], D.PETS[id].name)); C.finishOdds(luck).forEach((p, i) => chance(c.finish[i], ROLLS, p, 'finish ' + i)); C.sizeOdds(luck).forEach((p, i) => chance(c.size[i], ROLLS, p, 'size ' + i)); }
+});
+test('luck: never lowers the chance of a rarer pet, finish or size; 2x luck is close to 2x the rarest pet', () => {
+  for (const f of [l => C.petOdds(0, l), l => C.petOdds(1, l), l => C.petOdds(2, l), C.finishOdds, C.sizeOdds]) { let old = f(1); near(old.reduce((a, b) => a + b, 0), 1, 1e-9); for (let l = 2; l < 1e6; l *= 2) { const p = f(l), top = p.length - 1; assert(p[top] > old[top] && p[0] < old[0]); let a = 0, b = 0; for (let k = top; k > 0; k--) { a += p[k]; b += old[k]; assert(a >= b - 1e-12); } old = p; } }
+  near(C.petOdds(0, 2)[3], 2 * C.petOdds(0, 1)[3], 0.2);
+});
+test('chances: \'1 in N\' of a pet in the bag is pet x finish x size; rebirth pets have none', () => {
+  const g = strong(9, 1, o => { o.bag = [0 + 256 * (1 + 16 * 1), 72]; }), b = g.view().bag; const a = b.find(x => x.id === 0); near(a.oneIn, D.PETS[0].oneIn * 12 * 10, 1e-9); same(a.name, 'BIG Gold Pebble Pup'); same(b.find(x => x.id === 72).oneIn, 0);
+  same(D.TIERS.map(t => t.oneIn.slice(1)), [[4, 15, 1000], [3, 15, 100], [5, 20, 2000]]);
+});
+test('silhouettes: only pets of that level, the real one last, never stops next to a rarer one; the show stays short', () => {
+  for (let i = 0; i < 1500; i++) { const l = i % 36, g = strong(l, i + 1, o => { o.up.double = i % 3 ? 1 : 0; o.up.triple = i % 3 > 1 ? 1 : 0; }), ids = D.LEVELS[l].pets; g.aim(l); const e = egg(g).eggs;
+    e.forEach((x, k) => { same(x.order[x.order.length - 1], x.pet.id); assert(x.order.every(id => ids.includes(id)) && x.order.length >= 12); same(new Set(x.order).size, 4); x.order.forEach((id, n) => n && assert(id !== x.order[n - 1])); const prev = x.order[x.order.length - 2]; same(prev, x.pet.id === ids[0] ? ids[1] : ids[0]);
+      if (k) assert(x.stop > e[k - 1].stop); assert(x.show > x.stop && x.show <= 8 && x.show >= 4 && x.show === e[0].show, String(x.show)); }); }
+});
+test('promise: never more than 5 throws in a row at a level with missing pets without a new pet or a better look', () => {
+  let worst = 0; for (let s = 1; s <= 60; s++) { const l = s % 36, g = strong(l, s); g.aim(l); let dry = 0; for (let n = 0; n < 200 && S(g).aim === l; n++) { const sure = g.view().index[Math.floor(l / 3)].levels[l % 3].sure, e = egg(g).eggs; dry = e.some(x => x.isNew || x.better) ? 0 : dry + 1; assert(sure >= 1 && (sure > 1 || dry === 0), 'the index says how many throws at most'); worst = Math.max(worst, dry); } same(S(g).aim, null, 'all four found'); }
+  assert(worst <= 5 && worst >= 4, String(worst));
+});
+test('cap: a freak early egg helps a lot, earns more as you climb, and never earns past the cap', () => {
+  const id = D.LEVELS[0].pets[3], full = D.PETS[id].inc * 30 * 8, code = id + 256 * (9 + 16 * 3), g = level => strong(level, 1, o => { o.bag = [code]; }).view(); // COLOSSAL Galaxy Secret from the ground
+  let last = 0; for (let l = 0; l < 36; l++) { const v = g(l), inc = v.income; assert(inc >= last && inc <= full + 1e-6, String(l)); same(v.bag[0].capped, inc < full - 1e-6); near(v.bag[0].full, full, 1e-9); near(v.bag[0].inc, Math.min(full, D.commonInc(l) * (30 + 30 * Math.min(1, l / 9))), 1e-9); last = inc; } near(last, full, 1e-9);
 });
 
-// ---------- Goals ----------
+// ---------- My Pets ----------
+test('pen: starts with 5 places, fills itself with the best pets', () => {
+  const g = strong(9, 1, o => { o.bag = [0, 1, 2, 5, 6, 7, 8]; }), v = g.view(); same([v.pen.slots, v.pen.used], [5, 5]); const inc = v.bag.map(b => b.inc); assert(inc.every((x, i) => !i || x <= inc[i - 1])); same(v.bag.map(b => b.inPen), [true, true, true, true, true, false, false]); same(v.pen.gain, inc[5]); near(v.income, inc.slice(0, 5).reduce((a, b) => a + b), 1e-9); same(v.companion.uid, v.bag[0].uid);
+});
+test('pen: put in, take out, equip best; hand-picked pets never overfill it', () => {
+  const g = strong(9, 1, o => { o.bag = [0, 1, 2, 5, 6, 7, 8]; }), id = () => g.view().bag; const worst = id()[6].uid, best = id()[0].uid; g.putIn(worst); same(g.view().bag.find(b => b.uid === worst).inPen, true); same(g.view().pen.used, 5); g.takeOut(best); same(g.view().bag.find(b => b.uid === best).inPen, false); assert(g.view().pen.byHand);
+  for (const b of id()) g.putIn(b.uid); same(g.view().pen.used, 5); const h = make(g.save(T0)); same(h.view().bag.map(b => [b.id, b.inPen, b.choice]), g.view().bag.map(b => [b.id, b.inPen, b.choice])); g.equipBest(); same(g.view().bag.slice(0, 5).every(b => b.inPen), true); same(g.view().pen.byHand, false); same(g.putIn(9999).ok, false);
+});
+test('sell: spares only, never a locked one, one from the pen by mistake, or the last pet', () => {
+  const g = strong(9, 1, o => { o.bag = [0, 1, 2, 5, 6, 7, 8, 9]; }), v = g.view(), safe = v.bag[7].uid; g.lock(safe, true); same(g.sell(safe).ok, false); const want = g.view().spares; same(want.n, 2); const cash = S(g).cash, r = g.sell(); same([r.n, g.view().bag.length], [2, 6]); near(S(g).cash - cash, r.cash, 1e-9); near(r.cash, want.cash, 1e-9); same(g.view().petCount, 8, 'the index remembers');
+  same(g.sell().ok, false); g.lock(safe, false); g.view().bag.forEach(b => g.takeOut(b.uid)); same(g.view().spares.n, 5); g.sell(); same(g.view().bag.length, 1, 'the best one stays'); const one = strong(9, 1, o => { o.bag = [0]; }); same(one.sell(one.view().bag[0].uid).ok, false);
+});
+test('full bag: the weakest unlocked spare goes, locked pets and the pen stay, rebirth pets always fit', () => {
+  const g = strong(1, 9, o => { o.bag = Array(100).fill(5); o.bag[50] = 0; o.bag[51] = 0 + (1 << 14); }); g.aim(0); const r = egg(g).eggs[0]; same(g.view().bag.length, 100); same([r.sold.n, r.sold.cash], [1, D.PETS[0].inc * 20]); assert(g.view().bag.some(b => b.id === 0 && b.lock)); assert(g.view().bag.some(b => b.uid === r.uid));
+  const h = strong(1, 9, o => { o.bag = Array(100).fill(5 + (1 << 14)); }); h.aim(0); same(egg(h).eggs[0].sold.self, true); same(h.view().bag.length, 100);
+  const k = strong(9, 9, o => { o.bag = Array(100).fill(5 + (1 << 14)); }); assert(k.rebirth().ok); same(k.view().bag.length, 101); assert(k.view().bag.some(b => b.id === 72 && b.lock)); const back = make(k.save(T0)); same(back.view().bag.length, 101);
+});
+test('index: 12 pages of 3 levels, gems for finishes and sizes, a finished page gives clovers once', () => {
+  const g = strong(9, 1, o => { o.bag = [0, 0 + 256 * 3, 0 + 256 * 16 * 2]; }), row = g.view().index[0].levels[0].pets[0]; same(row.finishes.map(Number).join(''), '1001000000'); same(row.sizes, [true, false, true, false]); same(g.view().index.map(p => p.levels.length).join(''), '333333333333'); same(g.view().index[0].levels[0].canAim, true); same(g.view().index[4].levels[0].reached, false);
+  const h = strong(9, 3); let won = 0; for (const l of [0, 1, 2]) { h.aim(l); for (let n = 0; n < 30 && S(h).aim === l; n++) egg(h).eggs.forEach(x => { won += x.clovers; if (x.clovers) assert(x.pageDone); }); } same(won, 3); same(h.view().index[0].done, true);
+});
+
+// ---------- Clover, goals, rebirth, away ----------
+test('clover: x10 for one throw, at most one, spent only when the egg flies', () => {
+  const g = strong(9, 2, o => { o.clovers = 1; }); g.startThrow(); same(g.clover(true), { ok: true, on: true, left: 0, luck: 10, title: 3, name: 'MEGA LUCKY' }); g.clover(false); same(g.view().clovers, 1); g.clover(true); same(g.resolveThrow(0.5).clover, true); same(g.view().clovers, 0); g.hatch(); g.startThrow(); same(g.clover(true).ok, false); same(g.resolveThrow(0.5).luck, 1);
+});
 test('goals: the starter list runs in order and pays when claimed', () => {
-  const g = make(''); same(g.view().goal.text, 'Lift 5 times'); same(g.claim('goal').ok, false);
-  for (let i = 0; i < 5; i++) g.tapLift(true);
-  same(g.view().goalReady, true); same(g.claim('goal'), { ok: true, coins: 10 }); same(g.view().goal.text, 'Throw an egg'); same(g.view().goalReady, false);
+  const g = make(''); same(g.view().goal.text, 'Lift 5 times'); same(g.claim('goal').ok, false); for (let i = 0; i < 5; i++) g.tapLift(); assert(g.view().goalReady); const c = S(g).cash, r = g.claim('goal'); assert(r.ok && S(g).cash === c + r.cash); same(g.view().goal.text, 'Throw an egg');
 });
-test('goals: after the list there is always exactly one, and it can be finished', () => {
-  const g = make(v3({ best: 3e11, runBest: 3e11, strength: 3e11, throws: 50, rebirths: 9, pets: { 0: 0 } }), 5); const kinds = new Set();
-  for (let i = 0; i < 400; i++) { const q = g.view().goal; assert(q && q.text && q.at, 'a goal'); kinds.add(q.text.split(' ')[0]); if (g.view().goalReady) { assert(g.claim('goal').ok); continue; } g.tick(5); for (let k = 0; k < 9; k++) g.tapLift(true); if (g.view().rebirth.ready) g.rebirth(); egg(g, q.place === undefined || q.place >= g.view().stops.length ? null : q.place); while (g.buy('bar').ok); }
-  assert(kinds.size >= 3, [...kinds].join());
+test('goals: after the list there is always exactly one with a picture, and it can be finished', () => {
+  const g = strong(3, 5, o => { o.cash = 1e6; }); let done = 0; const kinds = new Set();
+  for (let i = 0; i < 400; i++) { const q = g.view().goal; assert(q && q.text && q.pic && q.at, 'a goal'); assert(q.part >= 0 && q.part <= 1); kinds.add(q.pic.split(':')[0]); for (let k = 0; k < 40; k++) g.tapLift(); g.tick(5); if (g.view().rebirth.ready) g.rebirth(); else egg(g, 0.95); if (q.level !== undefined) { g.aim(q.level); egg(g); g.aim(null); } g.buy('bar'); g.buy('trail'); g.buy('power'); if (g.view().goalReady) { g.claim('goal'); done++; } }
+  assert(done > 60, String(done)); assert(kinds.size >= 4, [...kinds].join());
 });
-test('goals: everything found and golden still leaves something to do, and says so', () => {
-  const pets = {}; for (let i = 0; i < 78; i++) pets[i] = 5;
-  const g = make(v3({ best: 1e13, runBest: 0, throws: 999, rebirths: 12, pets, up: { bar: 11, arm: 12, magnet: 12, luck: 10, slots: 7, auto: 6 }, trails: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }));
-  same([g.view().allFound, g.view().allGolden], [true, true]); assert(/high$/.test(g.view().goal.text), g.view().goal.text);
+test('rebirth: opens at Low Orbit in this run, keeps and resets the right things', () => {
+  same(strong(8).rebirth().why, 'height'); const g = strong(9, 1, o => { o.cash = 5e5; o.trails = [0, 1]; o.up.bar = 4; o.up.power = 2; o.up.slots = 1; o.up.double = 1; o.up.auto = 1; o.bag = [0, 1]; o.clovers = 3; });
+  assert(g.view().rebirth.ready); const r = g.rebirth(), s = S(g); same([r.ok, r.n, r.pet.name], [true, 1, 'Phoenix Chick']); same([s.cash, s.strength, s.up.bar, s.run], [0, 0, 0, 0]); same([s.up.power, s.up.slots, s.up.double, s.up.auto, s.clovers, s.trails.length, s.bag.length], [2, 1, 1, 1, 3, 2, 3]); same(g.view().best.level, 9); assert(r.str > 1 && r.cash > 1); same(g.rebirth().ok, false);
+  assert(g.aim(9).ok, 'places reached before stay open'); toss(g); assert(!g.view().rebirth.ready, 'an aimed throw does not open the next rebirth');
 });
-
-// ---------- Time away ----------
+test('rebirth: one section further each time, pets at 1 2 3 5 7 10, multipliers never fall', () => {
+  const g = strong(35, 1, o => { o.strength = 1e50; }), got = []; let str = 1, need = 0; for (let n = 1; n <= 14; n++) { const a = g.view().rebirth; assert(a.need > need); need = a.need; S(g).run = need; const r = g.rebirth(); assert(r.ok && r.str > str); str = r.str; if (r.pet) got.push(n); } same(got, [1, 2, 3, 5, 7, 10]);
+});
 test('away: 25% speed, at most 10 minutes of income, shown as a pile, short breaks just paid', () => {
-  const o = v3({ pets: { 0: 0, 1: 0, 2: 0 } }), inc = 14, at = s => make(o, 1, T0 + s * 1000).view();
-  same(at(30).pile, 0); same(at(30).coins, inc * 30 / 4); same(at(600).pile, inc * 150); same(at(2400).pile, inc * 600); same(at(1e7).pile, inc * 600);
-  same(at(-5000).pile, 0); same(at(-5000).coins, 0); // a clock set back
-  const g = make(o, 1, T0 + 1e9); same(g.claim('away'), { ok: true, coins: inc * 600 }); same(g.claim('away').ok, false);
-  g.leave(T0 + 1e9); same(g.resume(T0 + 1e9 + 6e5), inc * 150); same(g.resume(T0 + 1e9 + 6e5), inc * 150); // coming back twice pays once
+  const o = JSON.parse(strong(9, 1, x => { x.bag = [0]; }).save(T0)), inc = D.PETS[0].inc, away = s => make(o, 1, T0 + s * 1000).view(); same([away(30).pile, away(600).pile, away(2400).pile, away(1e7).pile, away(-5000).pile], [0, inc * 150, inc * 600, inc * 600, 0]); near(away(30).cash, inc * 7.5, 1e-9);
+  const g = make(o, 1, T0 + 1e9); same(g.claim('away'), { ok: true, cash: inc * 600, clovers: 0 }); same(g.claim('away').ok, false);
 });
 
 // ---------- Saves ----------
 const oldSave = o => JSON.stringify(Object.assign({ v: 2, rebirths: 0, coins: 0, strength: 0, curls: 0, best: 0, throws: 0, perfect: 0, up: { db: 0, auto: 0, arm: 0, slots: 0, luck: 0, magnet: 0 }, trail: 0, trails: [0], inv: [], dex: [], t: T0, done: false }, o));
-const OLD_H = [0, 30, 150, 800, 4e3, 2e4, 1e5, 5e5, 2.5e6, 1.2e7, 6e7, 3e8], oldPlace = h => OLD_H.filter(x => h >= x).length - 1;
+const OLD_H = [0, 30, 150, 800, 4e3, 2e4, 1e5, 5e5, 2.5e6, 1.2e7, 6e7, 3e8], V3_H = [0, 100, 1500, 12e3, 1e5, 8e5, 6.5e6, 5e7, 4e8, 3.2e9, 2.5e10, 2e11], HOME = [0, 0, 1, 1, 2, 3, 4, 5, 7, 8, 9, 11]; // section that an old place became
+const place = (H, h) => H.filter(x => h >= x).length - 1, sectionOf = p => D.LEVELS[C.levelOf(p)].section;
 function keeps(old) { // the promises of the conversion, for any old save
-  const g = make(old), s = JSON.parse(g.save(T0)), o = JSON.parse(old);
-  const map = i => (o.v >= 2 ? i : i >= 48 ? 72 + i - 48 : Math.floor(i / 4) * 6 + i % 4);
-  for (const i of [...o.inv, ...o.dex]) assert(map(i) in s.pets, 'pet ' + i);
-  for (const i of o.trails) assert(s.trails.includes(i), 'trail ' + i);
-  same(s.trail, o.trail); same(s.rebirths, o.rebirths); same(s.throws, o.throws); same(s.lifts, o.curls);
-  same(C.placeOf(s.best), oldPlace(o.best), 'best place');
-  if (o.best) assert(s.strength * 1.3 ** s.up.arm <= s.best * (1 + 1e-9), 'next throw is not above the best');
-  assert(s.coins <= 3 * (D.BARS[Math.min(11, s.up.bar + 1)].cost), 'coins');
-  for (const k in s.up) assert(s.up[k] <= D.UPGRADES[k].costs.length);
-  assert(g.view().goal); assert(Number.isFinite(g.view().income));
-  return g;
+  const g = make(old), s = S(g), o = JSON.parse(old), map = i => (o.v >= 2 ? i : i >= 48 ? 72 + i - 48 : Math.floor(i / 4) * 6 + i % 4), ids = [...new Set([...o.inv, ...o.dex].map(map))];
+  same(g.status, 'migrated'); for (const id of ids) { assert(s.dex[id], 'pet ' + id); assert(s.bag.some(b => b.id === id), 'pet in the bag ' + id); } for (const i of o.trails) assert(s.trails.includes(i), 'trail ' + i);
+  same([s.trail, s.rebirths, s.throws, s.lifts], [o.trail, o.rebirths, o.throws, o.curls]); same(sectionOf(s.best), HOME[place(OLD_H, o.best)], 'best place'); if (o.best) assert(g.view().reach <= s.best * (1 + 1e-9) + 2, 'the next throw is not above the best');
+  assert(s.cash <= 3 * D.BARS[Math.min(11, s.up.bar + 1)].cost); for (const k in s.up) assert(s.up[k] <= D.UPGRADES[k].costs.length); assert(g.view().goal); assert(Number.isFinite(g.view().income)); return g;
 }
-test('old save, brand new', () => { const g = keeps(oldSave({})); same(g.status, 'migrated'); same(g.view().goal.text, 'Lift 5 times'); });
-test('old save, middle: same place, copies become stars, passed goals are skipped', () => {
-  const g = keeps(oldSave({ coins: 8e8, strength: 9000, curls: 420, best: 5e4, throws: 14, rebirths: 1, up: { db: 4, auto: 9, arm: 5, slots: 1, luck: 2, magnet: 3 }, trail: 2, trails: [0, 1, 2], inv: [12, 12, 12, 13, 24, 24, 30], dex: [12, 13, 24, 30, 7] }));
-  const v = g.view(); same([12, 13, 24, 30, 7].map(i => v.pets[i].stars), [2, 0, 1, 0, 0]); same(v.bestPlace, 5); assert(v.petCount === 6); // + Phoenix Chick, owed since rebirth 1
-  assert(v.coins <= 3 * D.BARS[5].cost); same(v.shop.find(r => r.key === 'auto').level, 6); assert(v.pages.every(p => !p.gift));
+test('old save, brand new', () => same(keeps(oldSave({})).view().goal.text, 'Lift 5 times'));
+test('old save, middle: same place, every copy kept, passed goals are skipped', () => {
+  const g = keeps(oldSave({ coins: 8e8, strength: 9000, curls: 420, best: 5e4, throws: 14, rebirths: 1, up: { db: 4, auto: 9, arm: 5, slots: 1, luck: 2, magnet: 3 }, trail: 2, trails: [0, 1, 2], inv: [12, 12, 12, 13, 24, 24, 30], dex: [12, 13, 24, 30, 7] })), v = g.view();
+  same(v.bag.map(b => b.id).sort((a, b) => a - b), [7, 12, 12, 12, 13, 24, 24, 30, 72]); same([v.petCount, v.bar, v.best.level >= 9], [6, 4, true]); assert(v.pen.slots >= 5);
 });
 test('old save, maxed: nothing lost, levels fit the new limits', () => {
   const dex = [...Array(78).keys()], inv = []; for (let i = 0; i < 60; i++) inv.push(66 + i % 12);
-  const g = keeps(oldSave({ coins: 1e22, strength: 1e14, curls: 1e5, best: 4e15, throws: 900, perfect: 90, rebirths: 14, up: { db: 11, auto: 20, arm: 15, slots: 7, luck: 10, magnet: 20 }, trail: 11, trails: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], inv, dex, done: true }));
-  same(g.view().petCount, 78); same(g.view().pets[70].stars, 4); same(g.view().shop.map(r => r.level), [11, 12, 12, 10, 7, 6]); same(g.view().bestPlace, 11);
+  const g = keeps(oldSave({ coins: 1e22, strength: 1e14, curls: 1e5, best: 4e15, throws: 900, perfect: 90, rebirths: 14, up: { db: 11, auto: 20, arm: 15, slots: 7, luck: 10, magnet: 20 }, trail: 11, trails: [...Array(12).keys()], inv, dex, done: true })); same([g.view().petCount, g.view().best.level >= 33, g.view().bag.length], [78, true, 100]);
 });
 test('old save, version 1: 4 pets per place are renumbered, rebirth pets too', () => {
   const o = JSON.parse(oldSave({ best: 2e5, strength: 3e4, throws: 9, rebirths: 2, curls: 99, up: { db: 3, auto: 1, arm: 2, slots: 0, luck: 0, magnet: 1 }, inv: [0, 5, 5, 47, 48], dex: [0, 5, 47, 48, 53] })); delete o.v;
-  const g = keeps(JSON.stringify(o)), v = g.view();
-  same(v.pets.filter(p => p.found).map(p => p.id), [0, 7, 69, 72, 73, 77]); same(v.pets[7].stars, 1);
+  same([...new Set(keeps(JSON.stringify(o)).view().bag.map(b => b.id))].sort((a, b) => a - b), [0, 7, 69, 72, 73, 77]);
+});
+test('old save, version 3: stars become Gold, height and pets stay', () => {
+  const o = { v: 3, t: T0, coins: 900, strength: 5e4, lifts: 300, best: 9e5, runBest: 2e4, throws: 60, perfect: 4, rebirths: 1, up: { bar: 3, arm: 2, magnet: 1, luck: 1, slots: 2, auto: 3 }, trail: 1, trails: [0, 1], pets: { 0: 0, 8: 3, 77: 5 }, paws: [], gifts: [], goal: 5, look: { skin: 2, hair: 3 } }, g = make(JSON.stringify(o)), v = g.view();
+  same(g.status, 'migrated'); same(v.bag.map(b => [b.id, b.finish]).sort((a, b) => a[0] - b[0]), [[0, 0], [8, 1], [72, 0], [77, 1]]); same(sectionOf(S(g).best), 3); same([v.look.skin, v.look.hair, S(g).up.auto, S(g).trail], [2, 3, 1, 1]); assert(S(g).run <= S(g).best);
+  for (let e = 0; e < 13; e += 0.05) { const h = 10 ** e; same(sectionOf(S(make(Object.assign({}, o, { best: h }))).best), HOME[place(V3_H, h)], 'v3 ' + h); }
 });
 test('old save: the place is kept at every height, and higher stays higher', () => {
-  let last = -1; for (let e = 0; e < 9.5; e += 0.01) { const h = Math.round(10 ** e), n = JSON.parse(make(oldSave({ best: h, throws: 1 })).save(T0)).best; same(C.placeOf(n), oldPlace(h), String(h)); assert(n >= last, String(h)); last = n; }
-  OLD_H.forEach((h, z) => { if (z) { same(C.placeOf(JSON.parse(make(oldSave({ best: h })).save(T0)).best), z); same(C.placeOf(JSON.parse(make(oldSave({ best: h - 1 })).save(T0)).best), z - 1); } });
+  let last = -1; for (let e = 0; e < 9.5; e += 0.02) { const h = Math.round(10 ** e), n = S(make(oldSave({ best: h, throws: 1 }))).best; same(sectionOf(n), HOME[place(OLD_H, h)], String(h)); assert(n >= last, String(h)); last = n; }
 });
 test('broken saves: never throw, never NaN, keep whatever is readable', () => {
-  for (const s of ['', null, undefined]) same(make(s).status, 'new');
-  for (const s of ['{', 'null', '[]', '42', '"x"', 'undefined', '{"v":2,', '\u0000']) { const g = make(s); same(g.status, 'broken', s); same(g.view().goal.text, 'Lift 5 times'); }
-  const bad = { v: 3, t: 'x', coins: -5, strength: null, best: 'high', runBest: 1e99, throws: 3.7, rebirths: -2, up: { bar: 99, arm: 'x', magnet: NaN, luck: -4 }, trail: 55, trails: [3, 3, 'a', -1, 99], pets: { 5: 99, x: 1, 400: 2, 7: null, '-1': 3 }, paws: 'no', gifts: [1, 1, 44], goal: 1e9, aim: { kind: 'constructor' }, air: { place: 77 }, look: 5, pile: Infinity };
-  const g = make(bad); same(g.status, 'repaired'); const s = JSON.parse(g.save(T0));
-  same(s.up.bar, 11); same(s.trails, [0, 3]); same(s.pets, { 5: 5, 7: 0 }); same(s.coins, 0); same(s.gifts, [1]); same(s.air, null); same(s.throws, 3);
-  for (const k of ['coins', 'strength', 'best', 'runBest', 'pile', 't']) assert(Number.isFinite(s[k]), k);
-  assert(g.view().goal.at && g.view().goal.text, 'a made-up goal kind is replaced');
-  for (let i = 0; i < 20; i++) { g.tapLift(true); g.tick(1); egg(g, null, 0.5); if (g.view().goalReady) g.claim('goal'); }
-  assert(!/null|NaN/.test(JSON.stringify(JSON.parse(g.save(T0)), (k, v) => (k === 'air' || k === 'aim' ? 0 : v))));
+  for (const s of ['', null, undefined]) same(make(s).status, 'new'); for (const s of ['{', 'null', '[]', '42', '"x"', 'undefined', '{"v":2,', '\u0000']) { const g = make(s); same(g.status, 'broken', s); same(g.view().goal.text, 'Lift 5 times'); }
+  const bad = { v: 4, t: 'x', cash: -5, strength: null, best: 'high', run: 1e99, throws: 3.7, rebirths: -2, up: { bar: 99, power: 'x', cash: NaN, luck: -4 }, trail: 55, trails: [3, 3, 'a', -1, 99], bag: [5, -1, 'x', 1e9, 255, null, 3.5, 7], dex: 'zzzz!!', met: 'z?1', dry: 'x9', pages: [1, 1, 44], goal: 1e9, next: { kind: 'constructor' }, air: { level: 77 }, aim: 40, look: 5, pile: Infinity };
+  const g = make(bad), s = S(g); same(g.status, 'repaired'); same([s.up.bar, s.trails, s.bag.map(b => b.id), s.cash, s.pages, s.air, s.throws, s.aim], [11, [3], [5, 7], 0, [1], null, 3, null]); assert(g.view().goal.at && g.view().goal.text, 'a made-up goal kind is replaced');
+  for (let i = 0; i < 20; i++) { g.tapLift(); g.tick(1); egg(g, 0.5); if (g.view().goalReady) g.claim('goal'); } assert(!/NaN/.test(g.save(T0))); for (const k of ['cash', 'strength', 'best', 'run', 'pile', 't']) assert(Number.isFinite(JSON.parse(g.save(T0))[k]), k);
 });
 test('broken saves: random damage to a real save never crashes', () => {
-  const dice = C.rng(99), good = [oldSave({ coins: 5e5, strength: 900, best: 5e4, throws: 14, inv: [12, 13], dex: [12, 13] }), make(v3({ best: 1e6, runBest: 1e6, strength: 1e6, throws: 60, pets: { 0: 1, 8: 3 } })).save(T0)];
-  const junk = [null, -1, 'x', [], {}, 1e308, true, 0.5, undefined];
-  for (let n = 0; n < 600; n++) { const o = JSON.parse(good[n % 2]), ks = Object.keys(o); for (let i = 0; i < 3; i++) o[ks[Math.floor(dice() * ks.length)]] = junk[Math.floor(dice() * junk.length)]; const g = make(o, n); g.tapLift(true); g.tick(1); if (g.view().air) g.hatch(); egg(g, null, dice()); g.view(); assert(Number.isFinite(g.view().coins) && Number.isFinite(g.view().income)); assert(['loaded', 'repaired', 'migrated'].includes(make(g.save(T0)).status)); }
+  const dice = C.rng(99), good = [oldSave({ coins: 5e5, strength: 900, best: 5e4, throws: 14, inv: [12, 13], dex: [12, 13] }), strong(14, 1, o => { o.bag = [0, 8, 300, 9000]; }).save(T0)], junk = [null, -1, 'x', [], {}, 1e308, true, 0.5, undefined];
+  for (let n = 0; n < 800; n++) { const o = JSON.parse(good[n % 2]), ks = Object.keys(o); for (let i = 0; i < 3; i++) o[ks[Math.floor(dice() * ks.length)]] = junk[Math.floor(dice() * junk.length)]; const g = make(o, n + 1); g.tapLift(); g.tick(1); if (g.view().air) g.hatch(); egg(g, dice()); assert(Number.isFinite(g.view().cash) && Number.isFinite(g.view().income)); assert(['loaded', 'repaired', 'migrated', 'broken'].includes(g.status)); make(g.save(T0)); }
 });
-test('save and load again gives exactly the same game', () => {
-  const a = make('', 21); for (let i = 0; i < 60; i++) { for (let k = 0; k < 20; k++) a.tapLift(true); a.tick(4); egg(a, null, i % 10 / 10); a.buy('bar'); a.buy('trail'); a.buy('arm'); if (a.view().goalReady) a.claim('goal'); }
-  a.setLook({ skin: 2, hair: 5, gentle: true, other: 1 }); const text = a.save(T0), b = make(text); same(b.status, 'loaded'); same(b.save(T0), text); assert(text.length < 3000, String(text.length));
+test('save and load again gives exactly the same game, and stays small', () => {
+  const a = make('', 21); for (let i = 0; i < 400; i++) { for (let k = 0; k < 20; k++) a.tapLift(); a.tick(4); if (a.view().rebirth.ready) a.rebirth(); egg(a, i % 10 / 10); a.buy('bar'); a.buy('trail'); a.buy('power'); a.buy('double'); a.buy('triple'); if (a.view().goalReady) a.claim('goal'); }
+  a.lock(a.view().bag[3].uid, true); a.takeOut(a.view().bag[1].uid); a.setLook({ skin: 2, hair: 5, gentle: true, other: 1 }); const text = a.save(T0), b = make(text); same(b.status, 'loaded'); same(b.save(T0), text); same(b.view().income, a.view().income); same(b.view().bag.length, 100); assert(text.length < 2600, String(text.length));
 });
-test('same dice, same game', () => { const run = () => { const g = make('', 77); for (let i = 0; i < 30; i++) { g.tapLift(true); egg(g, null, 0.8); g.tick(3); } return g.save(T0); }; same(run(), run()); });
+test('same dice, same game', () => { const run = () => { const g = make('', 77); for (let i = 0; i < 30; i++) { g.tapLift(); egg(g, 0.8); g.tick(3); } return g.save(T0); }; same(run(), run()); });
+test('view: numbers are fresh, badges and arrow agree', () => {
+  const g = strong(9, 1, o => { o.cash = 1e5; o.bag = [0]; }), v = g.view(); same(v.shop.filter(r => r.key === 'power' || r.key === 'slots').map(r => [r.now, r.then]), [['+0%', '+30%'], ['5', '6']]); assert(v.nextBar.can && v.badge.pad && v.badge.trails); same(v.next, 'portal'); g.tick(1); assert(g.view().cash > 1e5); const w = make('').view(); same([w.show.throw, w.show.shop, w.show.trails, w.show.auto, w.show.index, w.next], [false, false, false, false, false, null]);
+});
+
+test('goals: a height out of reach points at the LIFT button; Auto Lift is offered even to somebody who never lifts', () => {
+  const g = strong(5, 1, o => { o.goal = D.GOALS.findIndex(q => q.need[0] === 'level' && q.need[1] === 6); }); same(g.view().goal.at, 'lift'); S(g).strength = D.LEVELS[6].power; same(g.view().goal.at, 'throw');
+  const h = make('', 3); for (let i = 0; i < 12; i++) { assert(!h.view().show.auto); egg(h, 0.5); } assert(h.view().show.auto);
+});
+test('random buttons in any order: nothing breaks, nothing turns negative, the save always loads', () => {
+  for (let s = 1; s <= 40; s++) {
+    let g = s % 2 ? make('', s) : strong(s % 36, s, o => { o.cash = 10 ** (s % 12); o.bag = Array.from({ length: s * 2 }, (_, i) => i * 3 % 150 + 256 * (i % 10)); o.clovers = 3; }); const dice = C.rng(s * 7), any = n => Math.floor(dice() * n), uid = () => { const b = g.view().bag; return b.length ? b[any(b.length)].uid : 1; };
+    const keys = [...Object.keys(D.UPGRADES), 'trail', 'x'], acts = [() => g.tapLift(), () => g.tick(dice() * 3), () => g.startThrow(), () => g.clover(dice() < 0.5), () => g.cancelThrow(), () => g.resolveThrow(dice()), () => g.boost(any(7)), () => g.dragonLuck(), () => g.hatch(), () => g.aim(dice() < 0.3 ? null : any(40) - 2), () => g.buy(keys[any(keys.length)]), () => g.buy('trail', any(22)), () => g.wear(any(20)), () => g.rebirth(), () => g.claim(dice() < 0.5 ? 'goal' : 'away'), () => g.putIn(uid()), () => g.takeOut(uid()), () => g.equipBest(), () => g.lock(uid()), () => g.sell(uid()), () => dice() < 0.1 && g.sell(), () => g.setLook({ auto: dice() < 0.5, multi: dice() < 0.5 }), () => { g.leave(T0); g.resume(T0 + dice() * 1e6); }, () => { g = make(g.save(T0), s + 1); assert(g.status === 'loaded', g.status); }];
+    for (let i = 0; i < 1500; i++) { const k = any(acts.length); acts[k](); if (i % 5 === 0) { const v = g.view(), z = v.save; for (const x of [v.cash, v.strength, v.income, v.clovers, v.pile, v.reach, z.best, z.run, v.goalPay]) assert(Number.isFinite(x) && x >= 0, `button ${k}: ${x}`); assert(v.pen.used <= v.pen.slots && v.bag.length <= 106 && v.goal && z.run <= z.best); same(v.bag.filter(b => b.inPen).length, v.pen.used); } }
+  }
+});
 
 // ---------- Pace ----------
-test('pace: 12 simulated players rebirth and reach the Edge in time', () => {
-  const { play, KINDS } = require('./sim/run.js'), at = (r, k, d) => { const e = r.log.find(e => e.k === k && e.d === d); return e ? e.t / 60 : Infinity; };
-  const runs = []; for (let i = 0; i < 12; i++) runs.push(play(500 + i, KINDS.casual, 85)); const med = a => a.sort((x, y) => x - y)[6];
-  const rb = med(runs.map(r => at(r, 'rebirth', 1))), edge = med(runs.map(r => at(r, 'place', 11))); assert(rb > 6 && rb < 11 && edge > 50 && edge < 80, rb + ' ' + edge);
+test('pace: 14 simulated players: Double, first rebirth, Triple, last section on time; a lucky start does not finish the game', () => {
+  const { play, KINDS, first, med } = require('./sim/run.js'), many = (n, gift, m) => { const a = []; for (let i = 0; i < n; i++) a.push(play(500 + i, KINDS.casual, m || 95, gift)); return a; };
+  const r = many(14), t = [first(r, 'buy', 'double'), first(r, 'rebirth', 1), first(r, 'buy', 'triple'), first(r, 'level', 33)].map(med), text = t.map(x => x.toFixed(1)).join(' '); assert(t[0] < t[1] && t[1] >= 7.5 && t[1] <= 12 && t[2] < t[1] + 8 && t[3] >= 58 && t[3] <= 90, text);
+  const lucky = med(first(many(8, (g, s) => { for (let i = 0; i < 3; i++) s.bag.push(Object.assign(pet(D.LEVELS[0].pets[3], 9, 3), { uid: 1e4 + i })); g.equipBest(); }), 'level', 33)); assert(lucky > 0.75 * t[3], `lucky start: ${lucky.toFixed(1)} against ${t[3].toFixed(1)} minutes`);
 });
 
-let bad = 0;
-for (const [name, fn] of tests) { try { fn(); console.log('ok    ' + name); } catch (e) { bad++; console.log('FAIL  ' + name + '\n      ' + String(e.stack).split('\n').slice(0, 6).join('\n      ')); } }
-console.log(`\n${tests.length - bad} of ${tests.length} passed`);
+let bad = 0, n = 0;
+for (const [name, fn] of tests) { if (process.argv[2] && !name.includes(process.argv[2])) continue; n++; const t = Date.now(); try { fn(); console.log('ok    ' + name + (Date.now() - t > 1500 ? `  (${((Date.now() - t) / 1000).toFixed(1)} s)` : '')); } catch (e) { bad++; console.log('FAIL  ' + name + '\n      ' + String(e.stack).split('\n').slice(0, 9).join('\n      ')); } }
+console.log(`\n${n - bad} of ${n} passed`);
 process.exitCode = bad ? 1 : 0;

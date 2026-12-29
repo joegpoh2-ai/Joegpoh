@@ -5,7 +5,7 @@ import sys, os, importlib.util
 HERE = os.path.dirname(os.path.abspath(__file__)); sp = importlib.util.spec_from_file_location('uikit', HERE + '/ui-kit.py'); K = importlib.util.module_from_spec(sp); sp.loader.exec_module(K)
 globals().update({k: getattr(K, k) for k in dir(K) if not k.startswith('__')})
 OUT = os.environ.get('OUT', HERE + '/../build/ui'); os.makedirs(OUT, exist_ok=True); FONT = os.environ.get('FONT')
-PX = int(sys.argv[1]) if len(sys.argv) > 1 else 200; SAMP = int(sys.argv[2]) if len(sys.argv) > 2 else 12; ONLY = sys.argv[3].split(',') if len(sys.argv) > 3 else None
+PX = int(sys.argv[1]) if len(sys.argv) > 1 else 200; SAMP = int(sys.argv[2]) if len(sys.argv) > 2 else 12; ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else None
 ART = {}
 def art(name, scale=2.6, tilt=14, pan=0, **kw):
     def d(f): ART[name] = (f, dict(scale=scale, tilt=tilt, pan=pan, **kw)); return f
@@ -19,11 +19,11 @@ def zcol(stops, sc=.5, off=.5, **k):
 def dome(top, low, **k):
     """lighter where it faces up, richer below"""
     m = Mat(**{'rough': .22, 'coat': .9, **k}); z = m.math('MULTIPLY_ADD', m.sep(m.n('NewGeometry').outputs['Normal'], 2), .5); z.node.inputs[2].default_value = .5; m.to('Base Color', m.ramp(z, [(.12, low), (.62, top)])); return m.m
-GOLD = lambda: dome('#ffcf24', '#f08a00', rough=.16, metal=.25)
+GOLD = lambda: dome('#ffc81a', '#ff7a00', rough=.14)
 STEEL = lambda: dome('#eef4ff', '#7f8fc0', rough=.2, metal=.35)
 WHITE = lambda: dome('#ffffff', '#b9c2ec', rough=.3)
 DARK = lambda: dome('#4a5078', '#1c1d3e', rough=.3)
-RED = lambda: dome('#ff3b4e', '#b5082e')
+RED = lambda: dome('#ff2436', '#a80028')
 GREEN = lambda: dome('#5fe03a', '#0f9a34')
 
 # ---------------------------------------------------------------- everyday things
@@ -42,10 +42,10 @@ def _():
     o = box((1.7, .95, 1.5), (0, 0, -.28), b=.12); [setattr(v.co, 'x', v.co.x * (1 + .1 * (v.co.z + .28))) for v in o.data.vertices]; give(o, dome('#ff3f6e', '#c00a4a'), 'bag')
     give(box((1.92, 1.06, .22), (0, 0, .44), b=.09), dome('#ff86a4', '#e02a62'), 'lip')
     for y in (-.3, .3): give(tube(spline([(-.42, y, .45), (-.44, y, .9), (0, y, 1.18), (.44, y, .9), (.42, y, .45)], 10), .085, seg=16), WHITE(), 'h%.1f' % y)
-    up = plate(rnd([(0, .56), (.5, .02), (.24, .02), (.24, -.5), (-.24, -.5), (-.24, .02), (-.5, .02)], .07), .2, .06); give(put(up, (0, -.52, -.36)), dome('#ffe24a', '#ffa200'), 'up')
+    up = plate(rnd([(0, .56), (.5, .02), (.24, .02), (.24, -.5), (-.24, -.5), (-.24, .02), (-.5, .02)], .07), .34, .1); give(put(up, (0, -.6, -.36)), dome('#ffe24a', '#ff9a00'), 'up')
 @art('index', 2.8, 28, 24)
 def _():
-    P = dome('#fff6dc', '#dcb27a', rough=.5, coat=.2); C = dome('#3fa0ff', '#0a4fd8'); W, D = 1.62, 2.05
+    P = dome('#fff6dc', '#dcb27a', rough=.5, coat=.2); C = dome('#1f86ff', '#0638c0'); W, D = 1.62, 2.05
     give(box((W, .1, D), (0, -.27, 0), b=.045), C, 'c1'); give(box((W, .1, D), (0, .27, 0), b=.045), C, 'c1b'); give(box((W - .16, .46, D - .16), (.05, 0, 0), b=.03), P, 'pg'); give(tube([(-W / 2 + .02, 0, -D / 2 + .02), (-W / 2 + .02, 0, D / 2 - .02)], .3, seg=24), dome('#2f86f5', '#0a3fc0'), 'sp')
     for z in (-.7, .7): give(box((.2, .72, .16), (-W / 2 + .02, 0, z), b=.05), GOLD(), 'b%.1f' % z)
     y = -.36; mt = dome('#ffd23a', '#f09000'); pad = [ball(.27, (.08, y, -.18), 4, s=(1.05, .3, .85))] + [ball(r, (.08 + x, y, z), 4, s=(.8, .4, 1)) for x, z, r in ((-.32, .17, .14), (-.115, .36, .15), (.12, .36, .15), (.33, .17, .14))]
@@ -371,9 +371,242 @@ def _():
         give(ball(.62, (x, 0, 0), 5), toy('#060310', rough=.1), 'h%d' % s); m = Mat(rough=.4, coat=.2); q = m.n('VectorMath', {'operation': 'LENGTH'}, _0=m.map(m.P(), loc=(0, 0, 0))).outputs[1]; c = m.ramp(m.noise(m.P(), 2, 3), [(.35, '#ff3ac0'), (.5, '#ff9a2a'), (.65, '#ffe67a')]); m.to('Base Color', c); m.glow(c, .6); o = tube([(math.cos(a) * .92, math.sin(a) * .92, 0) for a in np.linspace(0, 2 * math.pi, 73)[:-1]], .24, .035, seg=12, closed=True, up=(0, 0, 1)); give(put(o, (x, 0, 0), (18, 14, 0)), m.m, 'r%d' % s); give(torus(.65, .05, (x, 0, 0)), toy('#e0a8ff', emit='#b04aff', ek=1), '')
     weight(h, dome('#8a5aff', '#2a0a70'), dome('#ff7ad8', '#7a1ab0'))
 
+# ---------------------------------------------------------------- dragon portraits for the Index: one head, three builds, sixteen skins
+def skin(top, low, line=None, sc=5.5, k=.35, **kw):
+    """scaly hide: colour by the way it faces, small plates pressed in"""
+    m = Mat(**{'rough': .2, 'coat': 1, **kw}); z = m.math('MULTIPLY_ADD', m.sep(m.n('NewGeometry').outputs['Normal'], 2), .5); z.node.inputs[2].default_value = .5; c = m.ramp(z, [(.1, low), (.62, top)]); d = m.vor(m.map(m.P(), (1, 1, 1.25)), sc, 'DISTANCE_TO_EDGE', rnd=.55); e = m.ramp(d, [(.0, 1.), (.1, 0.)])
+    if line: c = m.mix(c, line, m.math('MULTIPLY', e, .75))
+    m.to('Base Color', c); m.to('Normal', m.bump(m.ramp(d, [(0, 0.), (.16, 1.)]), k, .06)); return m
+def dhead(hide, belly, horn, eye='#ffd21a', build='long', horns=True, ears=None, spikes=None, neck=True, extra=None, teeth=True, pupil='#140a28', glow=0, whisk=None, turnz=-38):
+    H = hide.m if isinstance(hide, Mat) else hide; W = {'long': (1.0, .32, .8), 'serp': (1.16, .26, .72), 'wyv': (.74, .42, 1.0)}[build]; sx, sr, jk = W
+    b = [ball(.54, (-.02, 0, .32), 4, s=(1.1, .98, .92)), ball(.42, (.36 * sx + .02, 0, .22), 4, s=(1.1, .92, .8)), ball(sr + .04, (.72 * sx + .06, 0, .14), 4, s=(1.1, 1.02, .8)), ball(sr, (1.0 * sx + .1, 0, .12), 4, s=(.95, 1.08, .82))]
+    for s in (-1, 1): b += [ball(.2, (.3, s * .33, .62), 3, s=(1.5, .75, .7)), ball(.12, (1.12 * sx + .1, s * .17, .3), 3, s=(1.1, 1, 1)), ball(.3, (.02, s * .36, .12), 3, s=(1, .7, 1))]
+    if neck:
+        N = [(-.08, 0, .2), (-.36, 0, -.06), (-.42, 0, -.4), (-.26, 0, -.74)] if build != 'serp' else [(-.08, 0, .2), (-.48, 0, .06), (-.6, 0, -.3), (-.3, 0, -.6), (-.1, 0, -.86)]; NP = spline(N, 8); b.append(tube(NP, lambda t: .4 + .06 * t, seg=24))
+    give(melt(b, .035, 5), H, 'head')
+    J = give(melt([ball(.3 * jk + .06, (.12, 0, -.2), 4, s=(1.1, 1.1, .7)), ball(.22 * jk + .08, (.5 * sx, 0, -.31), 4, s=(1.5, 1.12, .6)), ball(.18 * jk + .08, (.86 * sx + .02, 0, -.33), 4, s=(1.1, 1.12, .62))], .035, 4), belly, 'jaw')
+    give(ball(.3, (.45 * sx, 0, -.06), 4, s=(1.7, .95, .42)), toy('#a01038', rough=.3), ''); give(ball(.17, (.62 * sx, 0, -.17), 4, s=(1.9, .95, .4)), toy('#ff5a7a', rough=.2), '')
+    if neck: # front plates
+        for i in range(4): t = .4 + i * .19; p = np.array(NP[int(t * (len(NP) - 1))]); q = np.array(NP[min(len(NP) - 1, int(t * (len(NP) - 1)) + 1)]); T = (q - p) / (np.linalg.norm(q - p) + 1e-6); F = np.array([-T[2], 0, T[0]]); F = F * np.sign(F[0] + 1e-6); o = ball(1, sub=4, s=(.2, .36, .13)); put(o, tuple(p + F * (.33 + .1 * t)), (0, 90 - math.degrees(math.atan2(-F[2], F[0])) - 90, 0)); give(o, belly, 'pl%d' % i)
+    for s in (-1, 1):
+        give(ball(.27, (.34, s * .34, .42), 5, s=(1, .62, 1.05)), toy(eye, rough=.08, **(dict(emit=eye, ek=glow) if glow else {})), 'ey%d' % s); give(ball(.14, (.42, s * .47, .41), 4, s=(.66, .4, 1.3)), toy(pupil, rough=.08), ''); give(ball(.065, (.36, s * .53, .54), 3), toy('#ffffff', emit='#ffffff', ek=1.2), '')
+        o = ball(.29, (.32, s * .33, .6), 4, s=(1.12, .72, .5)); turn(o, (0, 14, 0), (.32, s * .33, .6)); give(o, H, 'head')
+        give(ball(.045, (1.2 * sx + .12, s * .17, .3), 3, s=(.6, 1, 1)), toy('#1a0a20'), '')
+        if teeth:
+            for i, x in enumerate((.42, .68, .94)): give(cyl(.055, .2 if i < 2 else .26, (x * sx + .08, s * (sr * .95 - .02 * i), -.13), (180, 0, 0), r2=.006, seg=12), WHITE(), ''); 
+            for i, x in enumerate((.55, .84)): give(cyl(.05, .17, (x * sx + .02, s * (sr * .82), -.14), r2=.006, seg=12), WHITE(), '')
+        if horns:
+            q = horns if callable(horns) else None
+            if q: q(s)
+            else:
+                P = [(-.12, s * .3, .66), (-.42, s * .42, .98), (-.86, s * .52, 1.1), (-1.18, s * .56, 1.42)] if build != 'wyv' else [(-.05, s * .34, .66), (-.2, s * .56, .95), (-.12, s * .66, 1.28), (.12, s * .62, 1.46)]; r0 = .17 if build != 'serp' else .11
+                give(tube(spline(P, 8), lambda t: r0 * (1 - t) ** .8 + .012, seg=14, shape=lambda a, t: 1 + .07 * math.sin(t * 44)), horn, 'hn%d' % s)
+        if ears: ears(s)
+        if whisk: give(tube(spline([(1.1 * sx, s * .26, .14), (1.12 * sx, s * .62, .2), (.7, s * .92, -.12), (.5, s * 1.0, -.5), (.72, s * 1.02, -.72)], 8), lambda t: .07 * (1 - .7 * t), seg=10), whisk, 'wh%d' % s)
+    if spikes and neck:
+        for i in range(5): t = .02 + i * .19; j = int(t * (len(NP) - 1)); p = np.array(NP[j]); q = np.array(NP[j + 1]); T = (q - p) / (np.linalg.norm(q - p) + 1e-6); F = np.array([T[2], 0, -T[0]]); F = F * -np.sign(F[0] + 1e-6); spikes(i, Vector(tuple(p + F * (.36 + .06 * t))), Vector(tuple(F)) + Vector((0, 0, .5)))
+    if extra: extra()
+    turnall((0, 0, turnz))
+def ear(mt, L=.62, n=4, w=.8, z0=.12, g='ea'):
+    """a fan of webbing behind the cheek"""
+    def f(s):
+        pts = [(0, -.12)]; k = 2 * n + 1
+        for i in range(k): a = math.radians(205 - i * (105 / (k - 1))); r = L * (1 if i % 2 == 0 else .74) * (.82 + .3 * math.sin(i / (k - 1) * math.pi)); pts.append((math.cos(a) * r, math.sin(a) * r * w))
+        o = plate(rnd(pts, .06, 3), .1, .03); put(o, (0, 0, 0), (0, 0, s * -30)); give(put(o, (-.02, s * .34, z0)), mt, g + str(s))
+    return f
+def cone_spikes(mt, r=.1, L=.42, seg=16): return lambda i, p, n: give(spike(p, n, r * (1 - i * .08), L * (1 - .08 * i), seg), mt, 'sp%d' % i)
+def D(key): return art('dragon/' + key, 2.9, 10)
+@D('jungle')
+def _():
+    lf = dome('#b8f552', '#3aa81e'); 
+    def leafear(s): 
+        for j, a in enumerate((-10, 28)): o = ball(1, sub=4, s=(.42, .05, .2)); [setattr(v.co, 'z', v.co.z * (1 + v.co.x * 1.1)) for v in o.data.vertices]; put(o, (-.42, 0, 0)); put(o, rot=(0, a, 0)); put(o, rot=(0, 0, s * -34)); give(put(o, (-.1, s * .46, .2)), lf, 'le%d%d' % (s, j))
+    dhead(skin('#3fd634', '#0a7a34', '#0b5a28'), dome('#fff07a', '#e0a01a'), dome('#ffc84a', '#d8700a'), '#ffd21a', ears=leafear, spikes=cone_spikes(dome('#ffb02a', '#e0660a')))
+@D('frost')
+def _():
+    ic = toy('#dcfbff', rough=.06, emit='#5cc8ff', ek=.28)
+    def ch(s): [give(spike(Vector((-.14 - .1 * i, s * (.3 + .08 * i), .62 - .12 * i)), Vector((-.8 - .1 * i, s * .35, .75 - .3 * i)), .15 - .02 * i, 1.0 - .24 * i, 6), ic, 'ch%d%d' % (s, i)) for i in range(3)]
+    dhead(skin('#58c4ff', '#0f56d8', '#1450c0'), dome('#ffffff', '#9fd4ff'), ic, '#3df6ff', horns=ch, ears=ear(toy('#c8f4ff', rough=.1, emit='#3aa8ff', ek=.2), .5, 3), spikes=cone_spikes(ic, .12, .5, 6))
+@D('ocean')
+def _():
+    fin = zcol([(.2, '#ff7a5a'), (.6, '#ffc04a'), (.95, '#fff0a0')], rough=.2)
+    def fr(i, p, n): o = ball(1, sub=4, s=(.2, .04, .44)); [setattr(v.co, 'x', v.co.x * (1.1 - v.co.z * .6)) for v in o.data.vertices]; o.data.transform(Matrix.Translation(p) @ Vector(n).to_track_quat('Z', 'Y').to_matrix().to_4x4()); give(o, fin, 'fr%d' % i)
+    dhead(skin('#1fe0d0', '#0458a8', '#046a90'), dome('#eafff4', '#7adcc8'), dome('#ff9a72', '#e0402a'), '#ffe23a', build='serp', ears=ear(fin, .72, 5, 1.0), spikes=fr, whisk=dome('#ffb04a', '#f0601a'))
+@D('fire')
+def _():
+    def flame(p, h, w, g, bend=-.3): give(tube(spline([p, (p[0] + bend * .5, p[1], p[2] + h * .45), (p[0] + bend * .5, p[1] * 1.1, p[2] + h * .75), (p[0] + bend * 1.3, p[1] * 1.1, p[2] + h)], 7), lambda t: w * (1 - t) ** .7 + .012, seg=14), zcol([(.3, '#ff3a0a'), (.62, '#ff8a10'), (.95, '#ffe84a')], .42, .35, emit='#ff6a00', ek=.45, rough=.35), g)
+    def ex(): [flame((x, y, z), h, w, 'fl%d' % i, b) for i, (x, y, z, h, w, b) in enumerate(((-.1, 0, .72, .75, .24, -.4), (-.36, .14, .52, .7, .22, -.55), (-.36, -.18, .5, .66, .2, -.5), (-.62, 0, .12, .62, .22, -.55), (-.74, 0, -.32, .5, .2, -.5)))]
+    dhead(skin('#ff3a24', '#a0061e', '#8a0818'), dome('#ffd84a', '#f08a10'), dome('#ffe08a', '#e08a10'), '#fff23a', extra=ex, glow=.4)
+@D('sand')
+def _():
+    hd = zcol([(.1, '#c06a14'), (.5, '#ffc24a'), (.9, '#fff0b0')], rough=.3)
+    def ex():
+        o = ball(1, sub=5, s=(.16, 1.02, .98)); [setattr(v.co, 'x', v.co.x - .25 * v.co.y ** 2 * (1 if 1 else 0)) for v in o.data.vertices]; give(put(o, (-.32, 0, .1)), hd, 'hood')
+        for s in (-1, 1): give(put(ball(1, sub=4, s=(.05, .2, .28)), (-.18, s * .66, .3), (0, 0, s * 26)), dome('#1fb8c8', '#0a6a90'), 'sp%d' % s); give(put(ball(1, sub=4, s=(.05, .1, .15)), (-.12, s * .68, .3), (0, 0, s * 26)), dome('#ffe45a', '#f0a010'), 'sq%d' % s)
+    dhead(skin('#ffc642', '#c06a10', '#a0580e'), dome('#fff4d0', '#e8b870'), dome('#8a5a3a', '#4a2a1c'), '#3df0d8', build='wyv', horns=False, extra=ex)
+@D('stone')
+def _():
+    r = Mat('#8f9ab4', rough=.6, coat=.2); n = r.noise(r.P(), 3.2, 5); z = r.sep(r.n('NewGeometry').outputs['Normal'], 2); ms = r.math('MULTIPLY', r.ramp(z, [(.35, 0.), (.6, 1.)]), r.ramp(r.noise(r.P(), 2.4, 3), [(.42, 0.), (.5, 1.)])); r.to('Base Color', r.mix(r.ramp(n, [(.3, '#4e5878'), (.55, '#8d99b8'), (.75, '#c4cde2')]), '#5fc82e', ms)); r.to('Normal', r.bump(r.vor(r.P(), 3.2, 'DISTANCE_TO_EDGE'), .7, .1)); st = dome('#aab4cf', '#56607f', rough=.6, coat=.2)
+    def ex():
+        rn = toy('#7dfff0', emit='#2af0ff', ek=1.6)
+        for i, (x, y, z_, a) in enumerate(((-.12, -.5, .4, 0), (-.45, -.5, -.2, 20), (-.3, -.48, -.72, -20))): give(put(plate([(-.09, .16), (.09, .16), (.0, .02), (.1, -.02), (-.02, -.18), (.0, -.05), (-.1, .0)], .08, .015), (x, y, z_), (0, a, 0), 1.25), rn, '')
+    def sp(i, p, n): o = box((.34, .3, .26), b=.06); o.data.transform(Matrix.Translation(p) @ Vector(n).to_track_quat('Z', 'Y').to_matrix().to_4x4()); give(o, st, 'bk%d' % i)
+    dhead(r, dome('#c9b592', '#7a6a58', rough=.6, coat=.2), st, '#6affea', build='wyv', spikes=sp, extra=ex, glow=.8)
+@D('amethyst')
+def _():
+    gm = toy('#f29cff', rough=.05, emit='#c02aff', ek=.35)
+    def curl(s): give(tube([(-.18 - .3 * math.sin(a) - .16, s * (.42 + a * .055), .62 + .32 * (1 - math.cos(a)) - .02 * a) for a in np.linspace(0, 5.0, 40)], lambda t: .16 * (1 - t) ** .7 + .015, seg=14, shape=lambda a, t: 1 + .08 * math.sin(t * 60)), dome('#ffd23a', '#e08a00'), 'cu%d' % s)
+    def ex(): [give(spike(Vector((x, y, z)), Vector((x * .6 + .2, y, .9)), .12, .36, 4), gm, 'gm%d' % i) for i, (x, y, z) in enumerate(((.02, 0, .8), (.55, 0, .52), (.1, -.42, .7), (.1, .42, .7)))]
+    dhead(skin('#a848ff', '#4a0cb4', '#3a0a90'), dome('#ffd8ff', '#c880f0'), None, '#ff5ad8', horns=curl, spikes=cone_spikes(gm, .14, .5, 4), extra=ex)
+@D('storm')
+def _():
+    zp = toy('#fff04a', emit='#ffc400', ek=.7); cl = dome('#8a94d8', '#2a2c70', rough=.7, coat=0)
+    def ex(): give(melt([ball(r, (x, y, z), 3) for x, y, z, r in ((-.42, 0, .5, .36), (-.6, .2, .16, .34), (-.62, -.24, .12, .34), (-.74, 0, -.24, .34), (-.6, -.22, -.52, .32), (-.62, .2, -.5, .3), (-.2, 0, .8, .26))], .04, 4), cl, 'cl'); zap(zp, (-.95, -.3, .62), .42, -20, 'zz')
+    def wh(s): P = [(1.2, s * .3, .14), (1.42, s * .62, .3), (1.34, s * .86, .02), (1.62, s * 1.1, .12), (1.5, s * 1.3, -.3)]; give(tube(P, lambda t: .06 * (1 - .7 * t), seg=8), zp, 'bw%d' % s)
+    def hn(s): give(tube([(-.1, s * .28, .7), (-.3, s * .4, 1.1), (-.12, s * .46, 1.16), (-.42, s * .6, 1.6)], lambda t: .1 * (1 - .85 * t), seg=8), zp, 'hz%d' % s)
+    dhead(skin('#5a68e8', '#1a1668', '#14104a'), dome('#d8e0ff', '#8a94e0'), zp, '#fff04a', build='serp', horns=hn, extra=ex, glow=.6, whisk=zp)
+@D('candy')
+def _():
+    sw = Mat(rough=.12, coat=1); w = sw.math('SINE', sw.math('MULTIPLY', sw.sep(sw.map(sw.P(), rot=(0, 40, 0)), 2), 26)); sw.to('Base Color', sw.ramp(sw.math('MULTIPLY_ADD', w, .5), [(.46, '#ff3a8a'), (.54, '#ffffff')])); sw.nt.nodes; [setattr(q.inputs[2], 'default_value', .5) for q in sw.nt.nodes if q.type == 'MATH' and q.operation == 'MULTIPLY_ADD']
+    mint = dome('#7dffd8', '#18b89a'); wf = dome('#ffcf8a', '#d08030', rough=.5)
+    def ex():
+        give(ball(.2, (.0, 0, 1.02), 4), toy('#ff2a4a', rough=.08), 'chy'); give(tube(spline([(0, 0, 1.18), (.06, 0, 1.36), (.2, 0, 1.44)], 6), .03, seg=8), dome('#6ad83a', '#2a8a1a'), 'stm'); give(melt([ball(r, (x, y, z), 3) for x, y, z, r in ((0, 0, .82, .3), (-.2, .2, .74, .24), (-.2, -.22, .74, .24), (.22, .16, .74, .2), (.22, -.18, .74, .2), (-.42, 0, .62, .22))], .035, 3), dome('#ffffff', '#ffd0e8'), 'crm')
+        rs = random.Random(4); cs = [toy(c) for c in ('#ffe03a', '#3ad8ff', '#ff4a9a', '#7dff5a')]
+        for i in range(12): a = rs.uniform(0, 6.28); r = rs.uniform(.1, .32); give(put(cyl(.03, .13, rot=(90, 0, 0), b=.02), (-.05 + math.cos(a) * r, math.sin(a) * r - .02, .99 - r * .5), (rs.uniform(-40, 40), 0, rs.uniform(0, 180))), cs[i % 4], '')
+    dhead(skin('#ff8ad0', '#e0308a', '#d83a92', k=.2), dome('#fff4d8', '#ffc0a0'), sw, '#3df0d8', build='wyv', ears=ear(mint, .55, 3), spikes=lambda i, p, n: give(put(cyl(.17, .1, rot=(90, 0, 0), b=.03), tuple(p + n * .12)), wf if i % 2 else mint, 'wf%d' % i), extra=ex)
+@D('royal')
+def _():
+    G_ = dome('#ffd21a', '#f08000', rough=.12); R_ = dome('#ff2440', '#96001e')
+    def ex():
+        o = give(cyl(.36, .2, (-.02, 0, .86), b=.05), G_, 'cr'); 
+        for i in range(7): a = i * 51.4; p = Vector((-.02 + math.cos(rad(a)) * .32, math.sin(rad(a)) * .32, .92)); give(spike(p, Vector((math.cos(rad(a)) * .28, math.sin(rad(a)) * .28, 1)), .1, .4, 4), G_, 'cr'); give(ball(.06, tuple(p + Vector((math.cos(rad(a)) * .12, math.sin(rad(a)) * .12, .42))), 3), R_, 'j%d' % i)
+        give(torus(.55, .12, (-.45, 0, -.35), (70, -10, 0)), G_, 'co'); give(ball(.13, (-.0, -.2, -.62), 4), R_, 'gem')
+    dhead(skin('#ffffff', '#b0b8e8', '#c0c8f0', k=.25), dome('#ff4a5a', '#b0062a'), G_, '#ff3a5a', ears=ear(R_, .62, 4), spikes=cone_spikes(R_, .12, .4), whisk=dome('#ffffff', '#c0c8f0'), extra=ex)
+@D('void')
+def _():
+    v = Mat('#0c0620', rough=.1, coat=1); f = v.math('POWER', v.rim(.4), 1.8); st = v.ramp(v.vor(v.P(), 6, 'F1'), [(.06, 1.), (.12, 0.)]); v.to('Base Color', v.ramp(v.noise(v.P(), 1.6, 4), [(.4, '#0a0418'), (.55, '#2a0e6a'), (.7, '#5a1ec0')])); v.to('Emission Color', v.mix('#8a3aff', '#ffffff', st)); v.to('Emission Strength', v.math('ADD', v.math('MULTIPLY', f, .9), v.math('MULTIPLY', st, 1.4)))
+    sm = dome('#7a3aff', '#160440', emit='#7a2aff', ek=.45)
+    dhead(v, dome('#5a2ab8', '#1a0648'), sm, '#e8a8ff', ears=ear(sm, .7, 3, 1.1), spikes=cone_spikes(sm, .13, .55), glow=1.6, pupil='#ffffff')
+@D('robot')
+def _():
+    ste = Mat('#c8d4ea', rough=.18, metal=.3, coat=1); z = ste.math('MULTIPLY_ADD', ste.sep(ste.n('NewGeometry').outputs['Normal'], 2), .5); z.node.inputs[2].default_value = .5; b = ste.vor(ste.P(), 1.7, 'DISTANCE_TO_EDGE', rnd=.3); ste.to('Base Color', ste.mix(ste.ramp(z, [(.1, '#4a5a86'), (.65, '#dfe8fa')]), '#22284a', ste.ramp(b, [(0, 1.), (.025, 0.)]))); ne = toy('#2af6ff', emit='#1ae0ff', ek=1.5); org = dome('#ff9a1a', '#e04a00'); dk = DARK()
+    def ex():
+        give(cyl(.05, .55, (-.12, 0, 1.05), b=.01), STEEL(), 'an'); give(ball(.11, (-.12, 0, 1.36), 4), toy('#ff3a4a', emit='#ff2a3a', ek=.8), 'anb')
+        for s in (-1, 1): give(cyl(.26, .16, (-.12, s * .56, .22), (90, 0, 0), b=.05), org, 'd%d' % s); give(cyl(.13, .2, (-.12, s * .58, .22), (90, 0, 0), b=.04), dk, 'dd%d' % s)
+        for i, (x, zz) in enumerate(((-.5, -.3), (-.52, -.6), (-.42, -.9))): give(torus(.47 + .03 * i, .05, (x, 0, zz), (90 + 0, 0, 0)), ne, 'ring%d' % i)
+    def bh(s): give(cyl(.1, .6, (-.42, s * .4, .88), (0, -56, 0), b=.03), org, 'bh%d' % s); give(cyl(.07, .3, (-.72, s * .4, 1.08), (0, -56, 0), r2=.01), ne, 'bt%d' % s)
+    dhead(ste, dome('#8a96b8', '#3a4468', metal=.2), org, '#2af6ff', build='wyv', horns=bh, extra=ex, glow=1.5, pupil='#ffffff')
+@D('bone')
+def _():
+    bn = dome('#fffbe8', '#b8a88a', rough=.45, coat=.4); gf = zcol([(.2, '#0a8a3a'), (.55, '#2aff6a'), (.9, '#d8ffb0')], .5, .5, emit='#1aff5a', ek=.7, rough=.5)
+    def ex():
+        for s in (-1, 1): give(ball(.23, (.34, s * .36, .4), 4, s=(1, .7, 1)), toy('#0c1a14'), 'so%d' % s); give(ball(.13, (.38, s * .5, .39), 4, s=(1, .6, 1)), toy('#8aff9a', emit='#2aff5a', ek=2), '')
+        for i, (x, z) in enumerate(((-.36, -.05), (-.52, -.4), (-.5, -.76), (-.36, -1.1))): give(melt([ball(.2, (x, 0, z), 3), ball(.12, (x - .26, 0, z + .06), 3), ball(.12, (x, .2, z), 3), ball(.12, (x, -.2, z), 3)], .03, 3), bn, 'v%d' % i)
+        for i, (x, y, z, h, w) in enumerate(((-.42, 0, .62, .8, .2), (-.2, .1, .78, .62, .16), (-.62, -.05, .2, .7, .2), (-.72, .1, -.3, .55, .17))): give(tube(spline([(x, y, z), (x - .22, y, z + h * .4), (x - .14, y, z + h * .7), (x - .36, y, z + h)], 6), lambda t, w=w: w * (1 - t) ** .7 + .01, seg=12), gf, 'gf%d' % i)
+    dhead(bn, bn, bn, '#2aff6a', neck=False, extra=ex, glow=1.2)
+@D('shadow')
+def _():
+    sh = Mat('#0a0610', rough=.12, coat=1); f = sh.math('POWER', sh.rim(.35), 2.); sh.to('Emission Color', '#ff1a3a'); sh.to('Emission Strength', sh.math('MULTIPLY', f, 1.0)); rd = dome('#ff2a44', '#6a0018', emit='#ff0a2a', ek=.3)
+    def ex(): [give(tube(spline([(x, y, z), (x + .02, y, z - .22), (x - .02, y, z - .44)], 5), lambda t, r=r: r * (.75 + .5 * t) if t < .8 else r * 1.15, seg=12), sh.m, 'head') for x, y, z, r in ((.5, -.2, -.44, .08), (.2, -.25, -.42, .1))]
+    def tear(i, p, n): give(tube(spline([p, p + n * .3, p + n * .4 + Vector((-.15, 0, .2)), p + n * .6 + Vector((-.1, 0, .4))], 5), lambda t: .15 * (1 - t) + .01, seg=10), sh.m, 'head')
+    dhead(sh, dome('#3a0a1a', '#14040c'), rd, '#ff2a3a', build='serp', spikes=tear, extra=ex, glow=1.8, pupil='#ffe0e0', whisk=rd)
+@D('rainbow')
+def _():
+    pearl = Mat('#ffffff', rough=.1, coat=1); q = pearl.math('MULTIPLY_ADD', pearl.sep(pearl.warp(pearl.P(), 1.4, .6), 2), .6); q.node.inputs[2].default_value = .5; pearl.to('Base Color', pearl.ramp(q, [(0, '#f0d0ff'), (.3, '#d8ecff'), (.55, '#ffffff'), (.8, '#fff0f8'), (1, '#e8fff4')]))
+    BO = ['#ff2a44', '#ff8a14', '#ffd81a', '#2fd84a', '#1fa8ff', '#8a4aff', '#f04ae0']
+    def ex():
+        for i, c in enumerate(BO): y = (i - 3) * .06; a = .55 + i * .0; z = .84 - i * .15; x = -.12 - i * .1; give(tube(spline([(x, y, z), (x - .4, y, z + .3 - i * .03), (x - .78, y * 2, z + .1), (x - 1.0 + i * .05, y * 2, z + .34)], 7), lambda t: .15 * (1 - t) ** .6 + .02, .12, seg=14), toy(c, rough=.12, emit=c, ek=.12), 'm%d' % i)
+    dhead(pearl, dome('#ffe8a0', '#f0a83a'), GOLD(), '#ff4ad0', extra=ex, ears=ear(dome('#ffffff', '#c8d8ff'), .55, 4))
+@D('galaxy')
+def _():
+    m = Mat('#2a16a8', rough=.08, coat=1); a = m.noise(m.warp(m.P(), 1.1, 1.0, 3), 1.1, 5, .62); c = m.ramp(a, [(.3, '#0a0538'), (.44, '#2a16b8'), (.53, '#8a22e8'), (.61, '#ff3ec8'), (.72, '#ffc0f4')]); st = m.ramp(m.vor(m.P(), 5.5, 'F1'), [(.06, 1.), (.11, 0.)]); c = m.mix(c, '#ffffff', st); m.to('Base Color', c); m.glow(c, .35)
+    def ex():
+        P = [(math.cos(t) * .62, math.sin(t) * .62, 0) for t in np.linspace(0, 6.283, 61)[:-1]]; give(put(ball(.27, sub=4), (-.8, .1, .78)), dome('#ffb03a', '#e0501a'), 'pl'); o = tube([(math.cos(t) * .44, math.sin(t) * .44, 0) for t in np.linspace(0, 6.283, 61)[:-1]], .08, .02, seg=8, closed=True, up=(0, 0, 1)); give(put(o, (-.8, .1, .78), (18, 24, 0)), dome('#ffe89a', '#ff8ad0'), 'plr'); give(ball(.13, (-.1, -.2, 1.22), 4), dome('#4ae8ff', '#1a7ae0'), 'p2')
+    dhead(m, dome('#6a3af0', '#1a0a70'), dome('#ffe08a', '#f08a3a'), '#fff6a0', build='serp', ears=ear(dome('#ff6ae0', '#6a1ad0', emit='#c02ae0', ek=.2), .66, 4), spikes=cone_spikes(dome('#ff8ae8', '#7a2ae0'), .12, .46), extra=ex, glow=1.0, whisk=dome('#ffb0f4', '#a03ae0'))
+
+# ---------------------------------------------------------------- the other ten dragon eggs, the ten egg titles, the finish gems
+def fan(s, mt, x=.92, z=.1, L=.44, g='fn'):
+    pts = [(0, -.14)] + [(math.cos(rad(80 - i * 32)) * L * (1 if i % 2 == 0 else .72), math.sin(rad(80 - i * 32)) * L * (1 if i % 2 == 0 else .72)) for i in range(6)] ; o = plate(rnd(pts, .05, 3), .12, .035)
+    if s < 0: put(o, s=(-1, 1, 1)); o.data.flip_normals()
+    give(put(o, (s * (x - .1), .12, z)), mt, g + str(s))
+def deg(key, *a, **k):
+    ex = k.pop('ex', None)
+    @art('degg/' + key, 2.9, 4)
+    def _(): degg(*a, extra=(lambda: ex()) if ex else None, **k)
+deg('ocean', '#2ae8d8', '#0452a4', '#c8fff4', ('#ffb08a', '#e0482a'), ex=lambda: [fan(s, zcol([(.3, '#ff7a5a'), (.7, '#ffd05a')])) for s in (-1, 1)])
+deg('sand', '#ffd05a', '#b8620e', '#fff0c0', ('#8a5a3a', '#4a2a1c'), ex=lambda: [give(ball(.16, (0, -.8, .08), 4, s=(1, .4, 1.3)), toy('#1fd0d8', emit='#1fd0d8', ek=.3), 'g1'), give(torus(.2, .05, (0, -.82, .08)), GOLD(), 'g2')])
+deg('stone', '#a4b0cc', '#4a5474', '#2e3654', ('#c4cde2', '#5a6484'), rough=.6, ex=lambda: [give(melt([ball(r, (x, y, z), 3) for x, y, z, r in ((-.2, -.1, .84, .22), (.12, -.14, .88, .24), (.36, -.1, .72, .18), (-.42, -.2, .66, .16))], .03, 2), dome('#8af04a', '#2a8a1a', rough=.7, coat=0), 'ms')] + [give(put(plate([(-.09, .16), (.09, .16), (.0, .02), (.1, -.02), (-.02, -.18), (.0, -.05), (-.1, .0)], .08, .015), (x, -.84, z), (0, a, 0), 1.3), toy('#7dfff0', emit='#2af0ff', ek=1.5), '') for x, z, a in ((-.3, .1, 0), (.14, -.24, 24), (.36, .24, -16))])
+deg('storm', '#6a78f0', '#1a1668', '#aab4ff', ('#fff04a', '#f0a000'), ex=lambda: [zap(toy('#fff04a', emit='#ffc400', ek=.6), (.02, -.9, -.1), .52, 0, 'zz'), give(melt([ball(r, (x, y, z), 3) for x, y, z, r in ((-.6, -.4, -.84, .26), (-.2, -.6, -.92, .3), (.24, -.6, -.9, .28), (.62, -.4, -.82, .24))], .035, 3), dome('#c8d0ff', '#5a62b0', rough=.7, coat=0), 'cl')])
+deg('candy', '#ff9ad8', '#e0308a', '#ffffff', ('#7dffd8', '#18b89a'), ex=lambda: [give(ball(.2, (0, -.05, 1.1), 4), RED(), 'ch'), give(melt([ball(r, (x, y, z), 3) for x, y, z, r in ((0, 0, .86, .32), (-.34, -.1, .72, .24), (.34, -.1, .72, .24), (0, -.4, .72, .22))], .035, 3), dome('#ffffff', '#ffd0e8'), 'cr')])
+deg('royal', '#ffffff', '#a8b0e4', '#ff4a5a', ('#ffd21a', '#f08000'), ex=lambda: [give(torus(.66, .1, (0, 0, .56), (90, 0, 0)), GOLD(), 'cr')] + [give(ball(.09, (math.cos(rad(a)) * .7, math.sin(rad(a)) * .7, .56), 3), RED(), 'j%d' % a) for a in (-150, -120, -90, -60, -30)])
+deg('robot', '#c8d4ee', '#4a5a86', '#2a3258', ('#ff9a1a', '#e04a00'), ex=lambda: [give(torus(.875, .045, (0, 0, -.1), (90, 0, 0)), toy('#2af6ff', emit='#1ae0ff', ek=1.4), 'r'), give(cyl(.2, .16, (0, -.84, -.1), (90, 0, 0), b=.04), DARK(), 'b'), give(cyl(.12, .18, (0, -.87, -.1), (90, 0, 0), b=.03), toy('#ff3a4a', emit='#ff2a3a', ek=.8), 'c')])
+deg('bone', '#fffbe8', '#b09c78', '#6a5a48', ('#fffbe8', '#b09c78'), rough=.45, ex=lambda: [give(ball(.17, (s * .27, -.76, .02), 4, s=(1, .4, 1.15)), toy('#0c1a14'), 'so%d' % s) for s in (-1, 1)] + [give(ball(.09, (s * .27, -.83, .0), 4), toy('#8aff9a', emit='#2aff5a', ek=2), '') for s in (-1, 1)])
+deg('shadow', '#3a1420', '#08030a', '#ff2a44', ('#ff2a44', '#6a0018'), ex=lambda: [give(put(ball(.17, sub=4, s=(1.3, .4, .55)), (s * .3, -.78, .1), (0, s * 20, 0)), toy('#ff5a6a', emit='#ff1a3a', ek=1.8), 'e%d' % s) for s in (-1, 1)])
+deg('galaxy', '#6a3af0', '#140640', '#ff8ae8', ('#ffe08a', '#f08a3a'), ex=lambda: [give(put(tube([(math.cos(t) * 1.16, math.sin(t) * 1.16, 0) for t in np.linspace(0, 6.283, 73)[:-1]], .16, .03, seg=10, closed=True, up=(0, 0, 1)), (0, 0, -.12), (14, -18, 0)), dome('#ffe89a', '#ff8ad0'), 'rg')])
+# egg titles: every step a richer shell. The colours follow EGG.data.EGGS
+def tegg(i, fn): art('tegg/%d' % i, 2.75, 6)(fn)
+def spots(top, low, spot, r=(.16, .22), n=11, seed=1, mt=None, star=False):
+    give(egg(.96, 1.2), dome(top, low, rough=.14), 'egg'); rs = random.Random(seed); mt = mt or dome(spot, spot); P = []
+    for _ in range(400):
+        a, z = rs.uniform(-175, -5), rs.uniform(-.85, .85); p, q = on_egg(a, z, .96, 1.2)
+        if all((p - o).length > .46 for o in P):
+            P.append(p); s = rs.uniform(*r); o = plate(rnd(starpts(s * 1.35, .5), .05, 3), .09, .03) if star else ball(1, sub=4, s=(s, .035, s * 1.1)); o.data.transform(Matrix.Translation(p) @ (-q).to_track_quat('Y', 'Z').to_matrix().to_4x4()); give(o, mt, 'sp%d' % len(P))
+        if len(P) >= n: break
+def zigband(z, amp, mt, r=.07, n=8, g='bd', ph=0): give(tube([on_egg(a, z + amp * (2 / math.pi) * math.asin(math.sin(rad(a * n) + ph)), .96, 1.2, .2, .01)[0] for a in range(0, 360, 3)], r, seg=10, closed=True), mt, g)
+tegg(0, lambda: spots('#fff4e2', '#ffb98a', '#f0a070'))
+def _t1(): spots('#8cf26b', '#129a44', '#d8ffb0', n=0); [clover_(dome('#e8ffc0', '#6adc4a'), .34, c, 'c%d' % i, False) for i, c in enumerate(((0, -1.02, -.1),))]; zigband(.5, .07, dome('#ffffff', '#c8f0b0'), .06); zigband(-.55, .07, dome('#ffffff', '#c8f0b0'), .06, ph=1)
+tegg(1, _t1)
+def _t2(): spots('#5cd6ff', '#1458e0', '#ffffff', n=9, star=True, mt=dome('#ffffff', '#a8e8ff'))
+tegg(2, _t2)
+def _t3(): spots('#c77bff', '#5a18d0', '#fff', n=0); zigband(.42, .16, GOLD(), .07); zigband(-.42, .16, GOLD(), .07); [give(o, toy('#5cf0ff', emit='#2ad0ff', ek=.3), 'g%d' % i) for i, o in enumerate([put(ball(.15, sub=2, s=(1, .6, 1.1)), tuple(on_egg(a, 0, .98, 1.2)[0])) for a in (-150, -120, -90, -60, -30)])]
+tegg(3, _t3)
+def _t4():
+    give(egg(.96, 1.2), zcol([(.05, '#ff3a0a'), (.45, '#ff9a10'), (.9, '#ffe84a')], .42, .5, rough=.12), 'egg'); h = GOLD()
+    for s in (-1, 1): give(put(plate(rnd([(0, -.2), (.55, .1), (.82, .5), (.56, .4), (.6, .72), (.34, .5), (.26, .74), (.06, .3)], .05, 3), .12, .035), (s * .82, .05, -.05), s=(s, 1, 1)), dome('#ffffff', '#ffd0a0'), 'w%d' % s)
+    zigband(.2, .1, dome('#ffffff', '#ffe0a0'), .06); give(plate(rnd(starpts(.36, .52), .06), .16, .05, c=(0, -.98, -.2)), h, 'st')
+tegg(4, _t4)
+def _t5():
+    m = Mat(rough=.1, coat=1); z = m.math('MULTIPLY_ADD', m.sep(m.warp(m.P(), 1.3, .5), 2), .42); z.node.inputs[2].default_value = .5; m.to('Base Color', m.ramp(z, [(.05, '#8a3aff'), (.3, '#ff3ec8'), (.55, '#ff9ae0'), (.75, '#6af0ff'), (.95, '#d8ffff')])); give(egg(.96, 1.2), m.m, 'egg'); y = toy('#fff04a', emit='#ffd000', ek=.4); zap(y, (0, -1.0, -.05), .62, 0, 'z'); zigband(.62, .06, dome('#fff', '#ffd0f0'), .06); zigband(-.66, .06, dome('#fff', '#ffd0f0'), .06, ph=1)
+tegg(5, _t5)
+def _t6():
+    gm = toy('#ff9aff', rough=.05, emit='#d02aff', ek=.35); give(egg(.9, 1.12, c=(0, 0, -.06)), dome('#a030ff', '#3a0a9a', rough=.1), 'egg')
+    for i, (a, z, r, L) in enumerate(((-170, .3, .15, .5), (-10, .3, .15, .5), (-150, .8, .15, .5), (-30, .8, .15, .5), (-90, .97, .17, .6), (178, -.3, .13, .4), (2, -.3, .13, .4))): p, q = on_egg(a, z, .9, 1.12); give(spike(p + Vector((0, 0, -.06)), q + Vector((0, 0, .2)), r, L), gm, 'k%d' % i)
+    zigband(-.2, .14, GOLD(), .06); give(plate(rnd([(0, .36), (.26, 0), (0, -.36), (-.26, 0)], .03, 3), .22, .08, c=(0, -.96, -.02)), gm, 'gm')
+tegg(6, _t6)
+def _t7():
+    give(egg(.92, 1.14, c=(0, 0, -.1)), dome('#ffd21a', '#ff7a00', rough=.1), 'egg'); G_ = dome('#fff0a0', '#ffb000', rough=.1)
+    give(torus(.5, .09, (0, 0, .82), (90, 0, 0)), G_, 'cr'); [give(spike(Vector((math.cos(rad(a)) * .5, math.sin(rad(a)) * .5, .84)), Vector((math.cos(rad(a)) * .3, math.sin(rad(a)) * .3, 1)), .12, .46, 4), G_, 'cr') for a in range(0, 360, 45)]
+    [give(put(plate(rnd([(0, -.16), (.5, .12), (.78, .56), (.5, .46), (.5, .78), (.28, .54), (.18, .74), (.04, .3)], .05, 3), .12, .035), (s * .8, .05, -.2), s=(s, 1, 1)), dome('#ffffff', '#ffe08a'), 'w%d' % s) for s in (-1, 1)]; give(ball(.2, (0, -.9, .0), 4, s=(1, .5, 1.1)), RED(), 'gm'); give(torus(.24, .06, (0, -.88, .0)), G_, 'gr'); zigband(-.5, .08, G_, .06)
+tegg(7, _t7)
+def _t8():
+    give(egg(.94, 1.16, c=(0, 0, -.06)), Mat('#2a0610').m, 'egg'); m = Mat('#30060e', rough=.3, coat=.8); e = m.vor(m.warp(m.P(), 1.8, .3), 1.3, 'DISTANCE_TO_EDGE'); m.to('Base Color', m.ramp(e, [(.1, '#ff2a5a'), (.5, '#8a0438')])); m.to('Emission Color', m.ramp(e, [(0, '#fff0a0'), (.06, '#ff5a3a')])); m.to('Emission Strength', m.ramp(e, [(.03, 1.), (.1, 0.)])); bpy.data.objects['egg'].data.materials.clear(); bpy.data.objects['egg'].data.materials.append(m.m)
+    for i, (x, h, w) in enumerate(((-.34, .3, .15), (-.1, .56, .2), (.18, .44, .17), (.4, .2, .12))): give(tube(spline([(x, 0, .8), (x * 1.2 - .06, 0, 1.0), (x * 1.1 + .06, 0, 1.05 + h * .5), (x, 0, 1.05 + h)], 6), lambda t, w=w: w * (1 - t) ** .75 + .01, seg=14), zcol([(.55, '#ff2a6a'), (.95, '#ffb0e0')], .42, .35, emit='#ff2a6a', ek=.5), 'f%d' % i)
+tegg(8, _t8)
+def _t9():
+    m = Mat('#2a16a8', rough=.06, coat=1); a = m.noise(m.warp(m.P(), .9, 1.1, 4), .9, 5, .62); c = m.ramp(a, [(.3, '#0a0538'), (.44, '#2a16b8'), (.53, '#8a22e8'), (.61, '#ff3ec8'), (.72, '#fff0ff')]); c = m.mix(c, '#ffffff', m.ramp(m.vor(m.P(), 6, 'F1'), [(.06, 1.), (.1, 0.)])); m.to('Base Color', c); m.glow(c, .35); give(egg(.84, 1.06), m.m, 'egg')
+    for i, (rt, c1, c2) in enumerate((((16, -24, 0), '#ffe89a', '#ff8ad0'), ((16, 30, 0), '#8af6ff', '#4a7aff'))): give(put(tube([(math.cos(t) * 1.2, math.sin(t) * 1.2, 0) for t in np.linspace(0, 6.283, 73)[:-1]], .12, .03, seg=10, closed=True, up=(0, 0, 1)), (0, 0, 0), rt), dome(c1, c2), 'rg%d' % i)
+tegg(9, _t9)
+# finish gems: one cut stone each, the shape says "rare", the colour says which
+def cutstone(hi, mid, lo, tex=None, ek=.1):
+    """flat facets with a painter's light: bright top left, deep bottom right"""
+    m = Mat(rough=.12, coat=.6); n = m.n('NewGeometry').outputs['True Normal']; d = m.n('VectorMath', {'operation': 'DOT_PRODUCT'}, _0=n, _1=(-.62, -.42, .66)).outputs['Value']; c = m.ramp(m.math('MULTIPLY_ADD', d, .5), [(.02, lo), (.3, mid), (.66, mid), (.8, hi), (.98, '#ffffff')]); c.node.inputs[0].links[0].from_node.inputs[2].default_value = .5
+    if tex: c = m.mix(c, tex(m), .72); q = m.ramp(m.math('MULTIPLY_ADD', d, .5), [(.05, .35), (.45, .8), (.85, 1.)]); q.node.inputs[0].links[0].from_node.inputs[2].default_value = .5; c = m.mix(c, q, 1., 'MULTIPLY')
+    m.to('Base Color', c); m.glow(c, ek + .25); return m.m
+def gem(key, fn, n=8):
+    @art('gem/' + key, 2.2, 0, m=.06)
+    def _():
+        bm = bmesh.new(); pt = lambda a, r, y: bm.verts.new((math.cos(rad(a)) * r, y, math.sin(rad(a)) * r * .96)); s_ = 360 / n; T = [pt(i * s_, .5, -.5) for i in range(n)]; G1 = [pt(i * s_ + s_ / 2, .78, -.34) for i in range(n)]; G2 = [pt(i * s_, 1, -.08) for i in range(n)]; B = [pt(i * s_, 1, .06) for i in range(n)]; bt = bm.verts.new((0, .7, 0)); bm.faces.new(T)
+        for i in range(n): k = (i + 1) % n; bm.faces.new((T[i], T[k], G1[i])); bm.faces.new((G1[i], T[k], G1[k], G2[k])) ; bm.faces.new((G1[i], G2[k], G2[i])); bm.faces.new((G2[i], G2[k], B[k], B[i])); bm.faces.new((B[i], B[k], bt))
+        o = from_bm(bm, 'gem', False); give(o, fn(), 'g'); give(put(plate([(0, .34), (.06, .06), (.34, 0), (.06, -.06), (0, -.34), (-.06, -.06), (-.34, 0), (-.06, .06)], .06, .015), (-.42, -.8, .42)), toy('#ffffff', emit='#ffffff', ek=1), '')
+gem('plain', lambda: cutstone('#ffffff', '#c8cee4', '#7c86ac')); gem('gold', lambda: cutstone('#fff08a', '#ffb400', '#c85a00')); gem('frozen', lambda: cutstone('#e8fdff', '#5cd0ff', '#1a78e0')); gem('candy', lambda: cutstone('#ffd8f0', '#ff5ab4', '#c81a80')); gem('neon', lambda: cutstone('#d8ffb0', '#1aff8a', '#0a9a6a', ek=.4)); gem('crystal', lambda: cutstone('#ffffff', '#a8c8ff', '#8a5aff')); gem('shadow', lambda: cutstone('#a86aff', '#2a0a52', '#0a0216')); gem('cosmic', lambda: cutstone('#ffd0ff', '#8a3aff', '#2a0aa0'))
+def _nz(stops, sc=1.7): return lambda m: m.ramp(m.noise(m.warp(m.P(), 1.2, .8), sc, 4, .6), stops)
+gem('lava', lambda: cutstone('#ffe04a', '#ff5a0c', '#5a0612', _nz([(.4, '#3a0a10'), (.46, '#d81a08'), (.52, '#ff7a10'), (.6, '#ffe04a')], 1.9), .3)); gem('galaxy', lambda: cutstone('#ff9af0', '#5a22d8', '#0a0538', _nz([(.34, '#1a0a68'), (.44, '#3a1ae0'), (.53, '#a02af0'), (.61, '#ff4ed0'), (.7, '#ffffff')], 1.5), .25))
+def _rbt(m): z = m.math('MULTIPLY_ADD', m.sep(m.map(m.P(), rot=(0, 40, 0)), 2), .45); z.node.inputs[2].default_value = .5; return m.ramp(z, [(.06, '#8a4aff'), (.24, '#1fa8ff'), (.42, '#2fd84a'), (.58, '#ffd81a'), (.74, '#ff8a14'), (.92, '#ff2a44')])
+gem('rainbow', lambda: cutstone('#ffffff', '#ff9ad0', '#6a2ad0', _rbt, .2))
+
 # ---------------------------------------------------------------- run
 k = PX / 256
 for name, (fn, o) in ART.items():
     if ONLY and not any(name == q or (q.endswith('/') and name.startswith(q)) for q in ONLY): continue
     reset(3); studio(PX, PX, o['scale'], sky='#ffffff', ground='#7a5ab8', tilt=o['tilt'], pan=o['pan'], key=o.get('key', 1), rim=o.get('rim', '#ffd8f4'), rimk=o.get('rimk', 1.0), amb=o.get('amb', .72))
-    fn(); f = f"{OUT}/{name.replace('/', '-')}"; rgb, a = ink_picture(f, SAMP, 8.5 * k, 4.2 * k); save(rgb, f + '.png', a); print('ICON', name, flush=True)
+    fn(); fit(o.get('m', .085)); f = f"{OUT}/{name.replace('/', '-')}"; rgb, a = ink_picture(f, SAMP, 8.5 * k, 4.2 * k); save(rgb, f + '.png', a); print('ICON', name, flush=True)

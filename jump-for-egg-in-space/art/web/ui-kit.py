@@ -15,7 +15,7 @@ def reset(seed=1):
     return s
 
 def lin(h):
-    h = h.lstrip('#'); v = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    h = h.lstrip('#'); h = ''.join(c * 2 for c in h) if len(h) == 3 else h; v = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
     return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in v) + (1.,)
 
 def studio(w, h, scale, sky='#dfe9ff', ground='#6a4a9a', key=1.0, fill=.55, rim='#ffd0f0', rimk=1.0, amb=.55, tilt=0, pan=0):
@@ -46,7 +46,7 @@ def apply_mods(o):
     dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg); o.modifiers.clear(); o.data = me; return o
 def give(o, mat, grp=None):
     """material and ink group: things with the same group get no line between them"""
-    o.data.materials.clear(); o.data.materials.append(mat); o['ink'] = grp if grp is not None else o.name; return o
+    mat = getattr(mat, "m", mat); o.data.materials.clear(); o.data.materials.append(mat); o['ink'] = grp if grp is not None else o.name; return o
 def put(o, loc=(0, 0, 0), rot=(0, 0, 0), s=1):
     s = (s, s, s) if isinstance(s, (int, float)) else s; o.data.transform(Matrix.Translation(loc) @ Euler([math.radians(a) for a in rot]).to_matrix().to_4x4() @ Matrix.Diagonal((*s, 1))); return o
 def join(obs, name=None):
@@ -99,6 +99,21 @@ def tube(P, r=.2, ry=None, seg=20, closed=False, twist=0, name='tube', cap=True,
             for h in (.5, .85): C = P[i] + T[i] * sgn * a * h; nw = [bm.verts.new(C + (np.array(v.co) - P[i]) * math.sqrt(1 - h * h)) for v in q]; [bm.faces.new((prev[j], prev[(j + 1) % seg], nw[(j + 1) % seg], nw[j])) for j in range(seg)]; prev = nw
             c = bm.verts.new(P[i] + T[i] * sgn * a); [bm.faces.new((prev[j], prev[(j + 1) % seg], c)) for j in range(seg)]
     return from_bm(bm, name)
+def clean(o, res=120, it=2):
+    """One closed skin instead of crossing bevel faces (no black specks in sharp corners)."""
+    P = np.array([v.co for v in o.data.vertices]); q = (P.max(0) - P.min(0)); m = o.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = float(max(q.max() / res, .006)); m.use_smooth_shade = True
+    if it: m = o.modifiers.new('s', 'SMOOTH'); m.factor = .5; m.iterations = it
+    return smooth(apply_mods(o))
+def fit(margin=.09, name='cam'):
+    """Aim and size the camera so that everything fills the picture."""
+    co = bpy.data.objects[name]; bpy.context.view_layer.update(); M = co.matrix_world.inverted(); lo, hi = np.full(2, 1e9), np.full(2, -1e9)
+    for o in bpy.context.scene.objects:
+        if o.type != 'MESH' or o.get('nofit'): continue
+        n = len(o.data.vertices); a = np.empty(n * 3, np.float32); o.data.vertices.foreach_get('co', a); R = np.array(M @ o.matrix_world); a = a.reshape(n, 3) @ R[:3, :3].T + R[:3, 3]; lo = np.minimum(lo, a[:, :2].min(0)); hi = np.maximum(hi, a[:, :2].max(0))
+    c = (lo + hi) / 2; co.location += co.matrix_world.to_3x3() @ Vector((c[0], c[1], 0)); co.data.ortho_scale = float((hi - lo).max() * (1 + 2 * margin)); return co
+def grade(rgb, sat=1.36, gam=.86, gain=1.02):
+    """Punch for small pictures: brighter and more saturated, whites stay white."""
+    l = (rgb * np.array([.3, .59, .11])).sum(-1, keepdims=True); c = np.clip(l + (rgb - l) * sat, 0, 1); return np.clip(c ** gam * gain, 0, 1)
 def plate(pts, d=.3, b=.08, seg=4, name='plate', c=(0, 0, 0), rot=(0, 0, 0), sm=0, holes=()):
     """Flat outline (x, z) pushed out along Y with round edges: letters, arrows, bolts, stars. sm = smooth the outline first."""
     if sm: pts = [(p[0], p[1]) for p in spline([(x, y, 0) for x, y in pts], sm, True)]
@@ -106,7 +121,7 @@ def plate(pts, d=.3, b=.08, seg=4, name='plate', c=(0, 0, 0), rot=(0, 0, 0), sm=
     for q in (pts, *holes): sp = cu.splines.new('POLY'); sp.points.add(len(q) - 1); [setattr(sp.points[i], 'co', (x, y, 0, 1)) for i, (x, y) in enumerate(q)]; sp.use_cyclic_u = True
     cu.extrude = max(.001, d / 2 - b); cu.bevel_depth = b; cu.bevel_resolution = seg; cu.offset = -b * .9; o = link(cu, name); dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg); bpy.data.objects.remove(o)
     o = link(me, name); bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
-    put(o, rot=(90, 0, 0)); smooth(o); m = o.modifiers.new('e', 'EDGE_SPLIT'); m.split_angle = math.radians(40); apply_mods(o); return put(o, c, rot)
+    put(o, rot=(90, 0, 0)); clean(o); return put(o, c, rot)
 def starpts(r=1, k=.5, n=5, rot=90): return [(math.cos(math.radians(rot + i * 180 / n)) * (r if i % 2 == 0 else r * k), math.sin(math.radians(rot + i * 180 / n)) * (r if i % 2 == 0 else r * k)) for i in range(n * 2)]
 def rnd(pts, r=.15, n=5):
     """round the corners of an outline"""
@@ -118,7 +133,7 @@ def rnd(pts, r=.15, n=5):
 def text(s, size=1, d=.25, b=.05, font=None, name='text', c=(0, 0, 0), rot=(0, 0, 0), off=0):
     cu = bpy.data.curves.new(name, 'FONT'); cu.body = s; cu.size = size; cu.extrude = d / 2; cu.bevel_depth = b; cu.bevel_resolution = 4; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.offset = off
     if font: cu.font = bpy.data.fonts.load(font)
-    o = link(cu, name); dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg); bpy.data.objects.remove(o); o = link(me, name); put(o, rot=(90, 0, 0)); smooth(o); m = o.modifiers.new('e', 'EDGE_SPLIT'); m.split_angle = math.radians(40); apply_mods(o); return put(o, c, rot)
+    o = link(cu, name); dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), depsgraph=dg); bpy.data.objects.remove(o); o = link(me, name); put(o, rot=(90, 0, 0)); clean(o); return put(o, c, rot)
 def egg(r=1, h=1.27, k=.2, seg=96, rings=72, name='egg', c=(0, 0, 0), rot=(0, 0, 0), wob=None):
     """An egg r wide, h high, fat end down. UV: u round, v up."""
     bm = bmesh.new(); uv = bm.loops.layers.uv.new('UVMap'); R = []
@@ -233,4 +248,4 @@ def save(rgb, path, a=None):
     x = np.clip(rgb, 0, 1); im = np.concatenate([x, np.clip(a, 0, 1)[..., None]], -1) if a is not None else x; Image.fromarray((im * 255 + .5).astype(np.uint8)).save(path)
 def ink_picture(path, samples=32, outer=9, inner=5, ink='#150C2B', pad=None):
     """icon: render, then the thick dark edge round everything and thinner lines between the parts. RGBA out."""
-    k = 3; rgb, a, ids = render(path, samples, k); o, n = ink_masks(ids, outer, inner, k); I = hexf(ink); al = np.clip(a, 0, 1)[..., None]; c = I * (1 - al) + rgb * al; c = c * (1 - n[..., None]) + I * n[..., None]; return c, np.maximum(o, a)
+    k = 3; rgb, a, ids = render(path, samples, k); o, n = ink_masks(ids, outer, inner, k); I = hexf(ink); al = np.clip(a, 0, 1)[..., None]; rgb = grade(rgb); c = I * (1 - al) + rgb * al; c = c * (1 - n[..., None]) + I * n[..., None]; return c, np.maximum(o, a)

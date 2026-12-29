@@ -1,0 +1,11 @@
+Every sound file in this folder is CC0 1.0 (public domain dedication, creativecommons.org/publicdomain/zero/1.0). No credit is required; this is where they come from.
+
+music_park.mp3                                   "Party and gameover loop", opengameart.org/content/party-and-gameover-loop (made smaller)
+pet1.mp3 pet2.mp3 pet3.mp3                       "80 CC0 creature SFX", opengameart.org/content/80-cc0-creature-sfx
+cannon.mp3 firework.mp3                          "25 CC0 bang / firework SFX", opengameart.org/content/25-cc0-bang-firework-sfx
+whoosh_big.mp3 swish.mp3                         "Air whoosh", opengameart.org/content/air-whoosh, and "Swishes sound pack", opengameart.org/content/swishes-sound-pack
+pop1.mp3 pop2.mp3 pop3.mp3                       "3 pop sounds", opengameart.org/content/3-pop-sounds
+coin.mp3 buy.mp3                                 "Coin sounds", opengameart.org/content/coin-sounds, and "New thing get", opengameart.org/content/new-thing-get
+slam_*.mp3 clank.mp3 ui_*.mp3 fanfare_*.mp3      Impact Sounds, Interface Sounds and Digital Audio packs, kenney.nl
+
+All other sounds (thumps, creaks, whooshes, bells, ticks) are made by src/sound.js while the game runs.

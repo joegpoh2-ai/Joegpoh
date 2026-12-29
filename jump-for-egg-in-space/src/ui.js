@@ -1,235 +1,292 @@
-/* ui.js - the "enamel farm sign" interface. A pure view: it draws the state it is given and reports taps. No game rules.
+/* ui.js - every screen of the game except the 2x buttons (skyui.js) and the hatch (hatch.js). A pure view: it draws the state it is given and reports taps. No rules.
 
-   EGG.ui.init({ root, base, on })     build the DOM once. base = path to the game folder ('' in the game). on = callbacks, see NOOP.
-   EGG.ui.render(patch)                merge a patch into the state and draw what changed (cheap when nothing changed)
-   EGG.ui.tick({ bounce, flight, arrow }) per-frame values, transforms only, no layout
-   EGG.ui.say({ kind, ... })           one message at a time: number > counter > banner. EGG.ui.busy(true) holds the queue during a body action
-   EGG.ui.pump(total, streak)          the one growing number of a lift streak
-   EGG.ui.loading(0..1, text)          opening picture; loading(false) removes it
-   EGG.ui.addPics(sheet) / setPic(name, url)   swap any picture for a render later; everything on screen updates
-   The state shape is documented by art/web/ui-mock.js, which feeds every screen. */
+   EGG.ui.init({ root, base, on })        build the DOM once. base = path to the game folder ('' in the game). on = callbacks, see NOOP
+   EGG.ui.render(patch)                   merge a patch into the state and draw what changed. Cheap when nothing changed, call it as often as you like
+   EGG.ui.fromView(view)                  turns EGG.core's view() into such a patch: ui.render(ui.fromView(game.view()))
+   EGG.ui.tick(o)                         per-frame values, transforms only:  { meter: 0..1 }   { flight: { h: '86.4 m', y: px of the height line, seg: 0..3 } }   { dragonLuck: 1.42 }   { arrow: {x, y, angle} | null }
+   EGG.ui.slam({ text, sub, style, color, ms })   giant lettering. style: 'title/0'..'title/9' (egg titles), 'rar/0'..'rar/5', 'dragon' (give color), 'bar' (give color), 'mega', 'new', 'place'
+   EGG.ui.title(i)                        slam egg title number i (texts and colours from EGG.data)      EGG.ui.dragon(i, finish)   slam "GOLDEN FROST DRAGON / 1 in 50"
+   EGG.ui.say({ text, sub, pic, ms, tone }) short message in the upper third, one at a time               EGG.ui.pump(total, streak, at)   the growing "+90" of a lift streak
+   EGG.ui.layer(name)                     'sky' (under the headers, for the 2x buttons), 'show' (over everything but panels, for the hatch): empty full-screen boxes for other files
+   EGG.ui.pic(name, class)                HTML of a picture. Names: see ATLAS; 'pet/12', 'pet/12/gold' and 'bar/3' are photographed from the real models by EGG.ui.studio()
+   EGG.ui.studio({ renderer, make })      gives the menus a camera. make(id, finishKey) -> { mesh, dispose() } or null. Uses the game's own renderer between frames
+   EGG.ui.loading(0..1, text)             opening picture; loading(false) removes it
+   EGG.ui.bump('cash' | 'strength'), target('cash' | 'strength') -> {x, y}, isOpen(), hush(), addPics(sheet, url), setPic(name, url), fmt, cash
+
+   State (all optional; art/web/ui-mock.js feeds every screen with an example):
+     mode 'hub' | 'meter' | 'flight' | 'dragon' | 'show' | 'off'      sheet null | 'shop' | 'trails' | 'index' | 'pets' | 'rebirth' | 'settings' | 'away'
+     cash, strength, rate, perLift, bar (weight index), auto (true/false), show { lift, throw, auto, shop, index, rebirth, pets, jump, gear }: false hides it, badge { shop, index, rebirth, pets }: number or true
+     point 'lift' | 'throw' | 'goal' | 'shop' | 'pets' | null   a white arrow that bounces beside that button
+     goal { pic, text, now, max, pay, ready }, two [{ id, finish, r }], multi { n, on } | null, clover { n, on, luck } | null
+     flight { section, tier, title, luck, eggs, place, best }, dragon { i, finish, luck, max }, and the lists of the panels: shop, trails, index, dragons, pets, rebirth, settings, away */
 (function () {
-  const EGG = window.EGG = window.EGG || {};
-  const ATLAS = /*ATLAS*/{"w":2048,"h":2352,"map":{"egg":[2,2,200],"bar":[206,2,200],"pet":[410,2,200],"coin":[614,2,200],"glove":[818,2,200],"helmet":[1022,2,200],"feather":[1226,2,200],"magnet":[1430,2,200],"arm":[1634,2,200],"pen":[1838,2,200],"auto":[2,206,200],"trail":[206,206,200],"lock":[410,206,200],"tick":[614,206,200],"close":[818,206,200],"map":[1022,206,200],"shop":[1226,206,200],"boot":[1430,206,200],"star":[1634,206,200],"paw":[1838,206,200],"gear":[2,410,200],"sound":[206,410,200],"mute":[410,410,200],"flag":[614,410,200],"white":[818,410,200],"yolk":[1022,410,200],"reborn":[1226,410,200],"note":[1430,410,200],"sack":[1634,410,200],"bar/0":[2,614,252],"bar/1":[258,614,252],"bar/2":[514,614,252],"bar/3":[770,614,252],"bar/4":[1026,614,252],"bar/5":[1282,614,252],"bar/6":[1538,614,252],"bar/7":[1794,614,252],"bar/8":[2,870,252],"bar/9":[258,870,252],"bar/10":[514,870,252],"bar/11":[770,870,252],"hen/0":[1026,870,252],"hen/1":[1282,870,252],"hen/2":[1538,870,252],"hen/3":[1794,870,252],"hen/4":[2,1126,252],"hen/5":[258,1126,252],"hen/6":[514,1126,252],"hen/7":[770,1126,252],"hen/8":[1026,1126,252],"hen/9":[1282,1126,252],"hen/10":[1538,1126,252],"hen/11":[1794,1126,252],"trail/0":[2,1382,336],"trail/1":[342,1382,336],"trail/2":[682,1382,336],"trail/3":[1022,1382,336],"trail/4":[1362,1382,336],"trail/5":[1702,1382,336],"trail/6":[2,1722,336],"trail/7":[342,1722,336],"trail/8":[682,1722,336],"trail/9":[1022,1722,336],"trail/10":[1362,1722,336],"trail/11":[1702,1722,336],"helmet/0":[2,2062,288],"helmet/1":[294,2062,288],"helmet/2":[586,2062,288],"helmet/3":[878,2062,288],"helmet/4":[1170,2062,288],"helmet/5":[1462,2062,288],"helmet/6":[1754,2062,288]}}/*END*/;
-  const INK = '#1B1440';
-  const NOOP = { main() {}, jump() {}, stick() {}, open() {}, close() {}, buy() {}, trail() {}, page() {}, place() {}, throwAt() {}, rebirth() {}, hatchOk() {}, skip() {}, set() {}, tab() {}, rest() {}, sound() {} };
-  const doc = document, S = { mode: 'hub', sheet: null }, sig = {}, pics = {};
-  let on = NOOP, root, base = '', el = {}, held = false, lastFocus = null;
+  const EGG = window.EGG = window.EGG || {}, doc = document;
+  const ATLAS = /*ATLAS*/{"w":2048,"h":1476,"map":{"dragon/amethyst":[2,2,208],"dragon/bone":[214,2,208],"dragon/candy":[426,2,208],"dragon/fire":[638,2,208],"dragon/frost":[850,2,208],"dragon/galaxy":[1062,2,208],"dragon/jungle":[1274,2,208],"dragon/ocean":[1486,2,208],"dragon/rainbow":[1698,2,208],"dragon/robot":[2,214,208],"dragon/royal":[214,214,208],"dragon/sand":[426,214,208],"dragon/shadow":[638,214,208],"dragon/stone":[850,214,208],"dragon/storm":[1062,214,208],"dragon/void":[1274,214,208],"bar":[1486,214,200],"egg":[1690,214,200],"arm":[2,426,180],"cash":[186,426,180],"clover":[370,426,180],"gift":[554,426,180],"paw":[738,426,180],"tegg/0":[922,426,176],"tegg/1":[1102,426,176],"tegg/2":[1282,426,176],"tegg/3":[1462,426,176],"tegg/4":[1642,426,176],"tegg/5":[1822,426,176],"tegg/6":[2,610,176],"tegg/7":[182,610,176],"tegg/8":[362,610,176],"tegg/9":[542,610,176],"up/auto":[722,610,172],"up/cash":[898,610,172],"up/double":[1074,610,172],"up/luck":[1250,610,172],"up/power":[1426,610,172],"up/triple":[1602,610,172],"bag":[1778,610,164],"calm":[2,790,164],"coin":[170,790,164],"flag":[338,790,164],"gear":[506,790,164],"index":[674,790,164],"lock":[842,790,164],"mute":[1010,790,164],"note":[1178,790,164],"pals":[1346,790,164],"quest":[1514,790,164],"reborn":[1682,790,164],"sell":[1850,790,164],"shop":[2,958,164],"skip":[170,958,164],"sound":[338,958,164],"star":[506,958,164],"tick":[674,958,164],"trail":[842,958,164],"trophy":[1010,958,164],"unlock":[1178,958,164],"up":[1346,958,164],"degg/amethyst":[1514,958,136],"degg/bone":[1654,958,136],"degg/candy":[1794,958,136],"degg/fire":[2,1126,136],"degg/frost":[142,1126,136],"degg/galaxy":[282,1126,136],"degg/jungle":[422,1126,136],"degg/ocean":[562,1126,136],"degg/rainbow":[702,1126,136],"degg/robot":[842,1126,136],"degg/royal":[982,1126,136],"degg/sand":[1122,1126,136],"degg/shadow":[1262,1126,136],"degg/stone":[1402,1126,136],"degg/storm":[1542,1126,136],"degg/void":[1682,1126,136],"land/0":[1822,1126,132],"land/1":[2,1266,132],"land/10":[138,1266,132],"land/11":[274,1266,132],"land/2":[410,1266,132],"land/3":[546,1266,132],"land/4":[682,1266,132],"land/5":[818,1266,132],"land/6":[954,1266,132],"land/7":[1090,1266,132],"land/8":[1226,1266,132],"land/9":[1362,1266,132],"auto":[1498,1266,120],"point":[1622,1266,100],"gem/candy":[1726,1266,72],"gem/cosmic":[1802,1266,72],"gem/crystal":[1878,1266,72],"gem/frozen":[1954,1266,72],"gem/galaxy":[2,1402,72],"gem/gold":[78,1402,72],"gem/lava":[154,1402,72],"gem/neon":[230,1402,72],"gem/plain":[306,1402,72],"gem/rainbow":[382,1402,72],"gem/shadow":[458,1402,72]}}/*END*/;
+  const CARDS = /*CARDS*/{"n": 20, "cols": 5, "rows": 4}/*END*/;
+  const NOOP = { lift() {}, throw() {}, auto() {}, jump() {}, stick() {}, tap() {}, cancel() {}, clover() {}, multi() {}, skip() {}, open() {}, close() {}, buy() {}, trail() {}, aim() {}, putIn() {}, takeOut() {}, lock() {}, equipBest() {}, sell() {}, claim() {}, rebirth() {}, set() {}, sound() {} };
+  const S = { mode: 'hub', sheet: null }, sig = {}, pics = {}, el = {};
+  let on = NOOP, root, base = '', lastFocus = null, page = 0, tab = 'pets', detail = null;
+  const D = () => EGG.data || {};
 
-  // ---------- small helpers ----------
+  // ---------------------------------------------------------------- helpers
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const UNIT = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No'];
-  function fmt(n) { if (typeof n !== 'number') return n == null ? '' : String(n); if (n < 0) return '-' + fmt(-n); if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.floor(n)); let i = 0; while (n >= 999.5 && i < UNIT.length - 1) { n /= 1000; i++; } return (n < 9.995 ? n.toFixed(2) : n < 99.95 ? n.toFixed(1) : n.toFixed(0)).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') + UNIT[i]; }
-  const pct = v => Math.max(0, Math.min(1, v || 0));
-  const h = (html) => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+  const UNIT = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'];
+  function fmt(n) { if (EGG.core && EGG.core.fmt) return EGG.core.fmt(n); if (!(n > 0)) return '0'; if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1).replace(/\.0$/, '') : String(Math.floor(n)); let i = 0; while (n >= 999.95 && i < UNIT.length - 1) { n /= 1000; i++; } return (Math.floor(n * 100) / 100).toFixed(n < 100 ? 2 : 0).replace(/\.?0+$/, m => m.includes('.') ? '' : m) + UNIT[i]; }
+  const cash = n => '$' + (n < 10 && n % 1 ? n.toFixed(1) : fmt(n)), rate = n => '+' + cash(n) + '/s', x = n => (n >= 1e4 ? fmt(n) : n >= 100 ? Math.floor(n).toLocaleString('en-US') : String(+(+n).toFixed(n < 10 ? 2 : 1))) + 'x';
+  const oneIn = n => EGG.core && EGG.core.fmtOneIn ? EGG.core.fmtOneIn(n) : '1 in ' + (n < 10 ? String(+(+n).toFixed(1)) : Math.round(n).toLocaleString('en-US'));
+  const clamp = v => Math.max(0, Math.min(1, v || 0));
+  const h = html => { const t = doc.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const same = (k, v) => { const s = JSON.stringify(v); if (sig[k] === s) return true; sig[k] = s; return false; };
-  const text = (n, v) => { if (n && n.textContent !== v) n.textContent = v; };
+  const text = (n, v) => { v = String(v); if (n && n.textContent !== v) n.textContent = v; };
   const show = (n, v) => { if (n && n.hidden === !!v) n.hidden = !v; };
   const pop = (n, c = 'pop') => { if (!n) return; n.classList.remove(c); void n.offsetWidth; n.classList.add(c); };
+  const NUM = ['I', 'II', 'III'], RAR = ['Common', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret'], RT = ['#e6eefa', '#6cc4ff', '#d99aff', '#ffd650', '#ff7a9c', '#4af4da'], RC = ['#a9bdd6', '#3aa0ff', '#c06bff', '#ffb81f', '#ff4a78', '#1fe6c4'];
+  const rarName = r => ((D().RARITY || [])[r] || {}).name || RAR[r] || '', FINS = () => D().FINISHES || [], SIZES = () => D().SIZES || (D().HUGE ? [{ name: '' }, Object.assign({ name: 'HUGE' }, D().HUGE)] : []);
 
-  // ---------- pictures: every icon, weight, trail, hen, helmet and pet goes through here ----------
-  function addPics(s, src) { const u = src || base + s.src; for (const k in s.map) { const [x, y, w, hh = w] = s.map[k]; pics[k] = { u, bs: `${s.w / w * 100}% ${s.h / hh * 100}%`, bp: `${s.w > w ? x / (s.w - w) * 100 : 0}% ${s.h > hh ? y / (s.h - hh) * 100 : 0}%` }; } repaint(); }
-  function setPic(name, u) { pics[name] = { u, bs: 'contain', bp: '50% 50%' }; repaint(); }
-  const picStyle = n => { const q = pics[n] || pics.egg; return q ? `--im:url('${q.u}');--bs:${q.bs};--bp:${q.bp}` : ''; };
-  const pic = (n, c = '') => `<i class="pic ${c}${pics[n] ? '' : ' none'}" data-p="${esc(n)}" style="${picStyle(n)}"></i>`;
-  const setP = (n, name) => { if (n && n.dataset.p !== name) { n.dataset.p = name; n.style.cssText = picStyle(name); } };
-  function repaint() { if (root) root.querySelectorAll('.pic').forEach(n => { n.style.cssText = picStyle(n.dataset.p); n.classList.toggle('none', !pics[n.dataset.p]); }); }
+  // ---------------------------------------------------------------- pictures
+  function addPics(s, src) { const u = src || base + s.src; for (const k in s.map) { const [px, py, w, hh = w] = s.map[k]; pics[k] = { u, bs: `${s.w / w * 100}% ${s.h / hh * 100}%`, bp: `${s.w > w ? px / (s.w - w) * 100 : 0}% ${s.h > hh ? py / (s.h - hh) * 100 : 0}%` }; } repaint(); }
+  function setPic(name, u) { pics[name] = { u, bs: 'contain', bp: '50% 50%' }; root && root.querySelectorAll(`.pic[data-p="${name}"],.pic[data-p^="${name}/"]`).forEach(paint); }
+  const styleOf = n => { let q = pics[n]; if (n && /^bar\/\d/.test(n)) want(n); if (!q && n && n[3] === '/' && n.startsWith('pet')) { want(n); q = pics[n.split('/').slice(0, 2).join('/')]; } if (!q && n && n.startsWith('bar/')) q = pics.bar; return q ? `background-image:url('${q.u}');background-size:${q.bs};background-position:${q.bp}` : ''; };
+  const pic = (n, c = '') => { const s = styleOf(n); return `<i class="pic ${c}${s ? '' : ' none'}" data-p="${esc(n)}" style="${s}"></i>`; };
+  function paint(n) { const s = styleOf(n.dataset.p), q = s.match(/url\('([^']*)'\);background-size:([^;]*);background-position:(.*)$/); n.style.backgroundImage = q ? `url('${q[1]}')` : ''; n.style.backgroundSize = q ? q[2] : ''; n.style.backgroundPosition = q ? q[3] : ''; n.classList.toggle('none', !s); }
+  const setP = (n, name) => { if (n && n.dataset.p !== name) { n.dataset.p = name; paint(n); } };
+  function repaint() { if (root) root.querySelectorAll('.pic').forEach(paint); }
+  const cardArt = i => i < CARDS.n ? `background-image:url('${base}assets/cards.webp');background-size:${CARDS.cols * 100}% ${CARDS.rows * 100}%;background-position:${i % CARDS.cols / (CARDS.cols - 1) * 100}% ${Math.floor(i / CARDS.cols) / (CARDS.rows - 1) * 100}%` : (() => { const c = ((D().TRAILS || [])[i] || {}).card || ['#3a2a80', '#8a6af0']; return `background:linear-gradient(${c[0]},${c[1]})`; })();
 
-  // ---------- enamel plates: hand-cut shapes used as 9-slice frames, so nothing is a CSS rounded box ----------
-  const uri = (w, hh, body, fit = '') => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}"${fit}>${body}</svg>`)}")`;
-  // a slab with four slightly different corners; q = [tl, tr, br, bl]
-  const slab = (x, y, X, Y, q) => `M${x + q[0]} ${y}L${X - q[1]} ${y + .6}Q${X - 1} ${y + 1} ${X} ${y + q[1]}L${X} ${Y - q[2]}Q${X - 1} ${Y} ${X - q[2]} ${Y}L${x + q[3]} ${Y}Q${x} ${Y - 1} ${x} ${Y - q[3]}L${x + .8} ${y + q[0]}Q${x + 1} ${y} ${x + q[0]} ${y}Z`;
-  const chip = (x, y, k = 1, a = 0) => `<g transform="translate(${x} ${y}) rotate(${a}) scale(${k})"><path d="M-6-1L-2-5L3-4L6 0L3 4L-1 3L-4 5Z" fill="#fff" opacity=".55"/><path d="M-4-1L-1-3L2-3L4 0L2 2L-1 2L-3 3Z" fill="${INK}"/></g>`;
-  function button(face, band, lip, down) { // 64 x 64, slice 22
-    const y = down ? 4 : 0, q = [16, 17, 12, 13];
-    return uri(64, 64, `<path d="${slab(0, y, 64, 64, [18, 19, 14, 15])}" fill="${INK}"/><path d="${slab(3, 8 + y * .8, 61, 61, q)}" fill="${lip}"/><path d="${slab(3, 3 + y, 61, down ? 59 : 54, q)}" fill="${face}"/><path d="M9 ${12 + y}Q10 ${7 + y} 18 ${6.4 + y}L45 ${6.6 + y}L43.500 ${12.6 + y}L20 ${12.4 + y}Q14 ${13 + y} 12.500 ${19 + y}Q8.500 ${18 + y} 9 ${12 + y}Z" fill="${band}"/><path d="M49 ${6.8 + y}Q57 ${8 + y} 57.400 ${17 + y}L52.500 ${17.500 + y}Q52 ${13 + y} 47.600 ${12.600 + y}Z" fill="${band}"/>`);
+  // The pets are photographed from the game's own models, a few each frame, into small canvases. One look for pen, panel and index, and no picture files.
+  const waiting = [], asked = {}; let cam = null;
+  function want(n) { if (asked[n]) return; asked[n] = 1; waiting.push(n); if (cam && !cam.busy) { cam.busy = 1; requestAnimationFrame(develop); } }
+  function studio(o) {
+    const T = window.THREE, N = o.size || 176, sc = new T.Scene(), c = new T.PerspectiveCamera(24, 1, .1, 100), rt = new T.WebGLRenderTarget(N, N, { samples: 4 }); rt.isXRRenderTarget = true; rt.texture.colorSpace = T.SRGBColorSpace; rt.texture.internalFormat = 'RGBA8'; // together: three writes finished display colours, and the card does not change them again
+    sc.add(new T.HemisphereLight('#ffffff', '#b0a0f0', 2.1)); const k = new T.DirectionalLight('#fff6e6', 3); k.position.set(-3, 5, 6); sc.add(k); const r = new T.DirectionalLight('#8ad0ff', 1.3); r.position.set(4, 2, -4); sc.add(r);
+    cam = { T, N, sc, c, rt, r: o.renderer, make: o.make || defaultMake, buf: new Uint8Array(N * N * 4), busy: 0, photo }; if (waiting.length) { cam.busy = 1; requestAnimationFrame(develop); } return cam;
   }
-  const card = (face, edge = INK, lip = '#211850') => uri(64, 64, `<path d="${slab(0, 0, 64, 64, [17, 16, 14, 15])}" fill="${edge}"/><path d="${slab(3, 8, 61, 61, [14, 13, 11, 12])}" fill="${lip}"/><path d="${slab(3, 3, 61, 56, [14, 13, 12, 13])}" fill="${face}"/>`);
-  const tag = () => uri(64, 48, `<path d="${slab(0, 0, 64, 48, [15, 14, 13, 12])}" fill="${INK}"/><path d="${slab(3, 7, 61, 45, [12, 11, 10, 9])}" fill="#D3A878"/><path d="${slab(3, 3, 61, 41, [12, 11, 10, 9])}" fill="#FFF0D2"/>`);
-  const body = () => uri(120, 120, `<path d="${slab(0, 0, 120, 120, [24, 22, 26, 20])}" fill="${INK}"/><path d="${slab(4, 4, 116, 112, [21, 19, 22, 17])}" fill="#2C2358"/><path d="${slab(4, 104, 116, 116, [2, 2, 21, 16])}" fill="#1F1747"/><path d="M4 90L4 97Q5 112 20 111.500L95 111.500Q115 111 116 94L116 90Z" fill="#2C2358"/><path d="${slab(12, 12, 108, 103, [15, 13, 16, 12])}" fill="none" stroke="#4A3F8E" stroke-width="2.500"/>${chip(110, 98, 1.1, 30)}`);
-  // the shell crack: one irregular run of teeth, repeats every 160 px
-  const TEETH = [[0, 5], [13, 19], [31, 4], [47, 21], [61, 9], [79, 17], [95, 2], [112, 20], [127, 7], [145, 17]];
-  const crackEdge = (y, off = 0) => TEETH.map(([x, t]) => [30 + x, y + t + off]).concat([[190, y + 5 + off]]);
-  function header(V) { // cream sign with a red painted line that follows the cracked edge; V = turned for landscape phones
-    const P = a => a.map(([x, y]) => V ? `${y.toFixed(1)} ${x.toFixed(1)}` : `${x.toFixed(1)} ${y.toFixed(1)}`), y = 62, sw = V ? 0 : 1;
-    const shape = (i, top, d, r) => { const e = [[i, y - 3 + d], [16, y + 15 + d], ...crackEdge(y, d), [205, y + 18 + d], [220 - i, y - 4 + d]]; const [a, b, c, f] = [P([[i, top + r]])[0], P([[i + r, top]])[0], P([[220 - i - r, top + .5]])[0], P([[220 - i, top + r]])[0]]; return `M${a}Q${P([[i, top]])[0]} ${b}L${c}Q${P([[220 - i, top]])[0]} ${f}L${P(e.reverse()).join('L')}Z`; };
-    const o = `<path d="${shape(4, 4, 7, 15)}" fill="#D3A878" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/><path d="${shape(4, 4, 0, 15)}" fill="#FFF0D2" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/><path d="${shape(4, 11, 7, 15)}" fill="#D3A878"/><path d="${shape(4, 4, 0, 15)}" fill="#FFF0D2"/><path d="${shape(12, 11, -10, 11)}" fill="none" stroke="#C8362F" stroke-width="3.500" stroke-linejoin="round"/>`;
-    return V ? uri(100, 220, o) : uri(220, 100, o);
+  function defaultMake(id, fin) { // from EGG.petKit and the pet table; a body that is not in the kit yet borrows one
+    const p = (D().PETS || [])[id], kit = EGG.petKit; if (!p || !kit || !kit.make) return null; const B = Object.keys(kit.BODIES || {}); if (!B.length) return null;
+    const pet = kit.make({ body: B.includes(p.body) ? p.body : B[id % B.length], colors: p.colors || ['#ff9a4a', '#fff0d0', '#5a3020'], parts: (p.parts || []).filter(k => (kit.PARTS || {})[k]) }); if (fin) { const F = EGG.finishes && EGG.finishes.apply ? EGG.finishes : EGG.petLook; if (F) try { F.apply(pet, fin); } catch (e) { console.warn('finish', fin, e); } } return pet;
   }
-  const strip = (face, line = INK) => { const e = a => 'M0 ' + (9 + a) + TEETH.map(([x, t]) => `L${x} ${4 + t * .8 + a}`).join('') + `L160 ${8 + a}`; return uri(160, 26, `<path d="${e(0)}V26H0Z" fill="${face}" stroke="${line}" stroke-width="6" stroke-linejoin="round" transform="translate(0 1)"/><path d="${e(1)}V26H0Z" fill="${face}"/>`); };
-  const BIG = (face, band, lip) => { const o = 'M22 7L296 4Q314 4 315 22L318 78Q318 102 296 102L26 104Q3 104 2 82L5 26Q6 8 22 7Z'; return uri(320, 108, `<path d="${o}" fill="${INK}"/><path d="M24 15L294 12Q306 13 308 25L313 80Q313 97 295 97L27 99Q8 99 7 82L10 28Q11 16 24 15Z" fill="${lip}"/><path d="M24 12L294 9Q309 9 310 23L313 68Q313 85 295 85L27 87Q8 87 7 70L10 26Q11 13 24 12Z" fill="${face}"/><path d="M24 12L294 9Q309 9 310 23L311 37L297 45L283 32L266 48L249 34L234 44L216 30L199 47L180 33L166 45L147 31L131 48L112 34L97 45L78 32L62 48L45 35L30 46L9 38L10 26Q11 13 24 12Z" fill="${band}"/><g fill="${lip}"><ellipse cx="19" cy="74" rx="4.500" ry="5.500"/><ellipse cx="301" cy="72" rx="4.500" ry="5.500"/></g><g fill="#fff" opacity=".55"><ellipse cx="18" cy="72" rx="1.800" ry="2"/><ellipse cx="300" cy="70" rx="1.800" ry="2"/></g>${chip(286, 82, 1.1, 12)}`); };
-  const round = (face, band, lip) => uri(72, 76, `<path d="M36 0C58 0 72 18 72 41C72 63 58 76 36 76C14 76 0 63 0 41C0 18 14 0 36 0Z" fill="${INK}"/><path d="M36 8C56 8 68 24 68 43C68 61 55 72 36 72C17 72 4 61 4 43C4 24 16 8 36 8Z" fill="${lip}"/><path d="M36 4C56 4 68 20 68 37C68 55 55 65 36 65C17 65 4 55 4 37C4 20 16 4 36 4Z" fill="${face}"/><path d="M12 30C14 16 24 9 35 9L34 15C25 15 20 21 18 31Z" fill="${band}"/>`);
-  const burst = (a, b) => { const z = (R, r2, n, rot) => { let d = ''; for (let i = 0; i < n * 2; i++) { const t = (i * 180 / n + rot) * Math.PI / 180, k = (i & 1 ? r2 : R) * (1 + .05 * Math.sin(i * 2.7)); d += (i ? 'L' : 'M') + (150 + Math.cos(t) * k).toFixed(1) + ' ' + (150 + Math.sin(t) * k).toFixed(1); } return d + 'Z'; }; return uri(300, 300, `<path d="${z(140, 112, 15, 4)}" fill="${INK}" stroke="${INK}" stroke-width="10" stroke-linejoin="round"/><path d="${z(140, 112, 15, 4)}" fill="${a}"/><path d="${z(112, 88, 13, 12)}" fill="${b}"/>`); };
-  const cup = () => uri(200, 100, `<path d="M-4 10C8 2 16 6 28 16C46 32 74 37 100 37C126 37 154 32 172 16C184 6 192 2 204 10V104H-4Z" fill="${INK}"/><path d="M-4 15C8 7 15 11 26 21C45 37 74 42 100 42C126 42 155 37 174 21C185 11 192 7 204 15V104H-4Z" fill="#EBD3A8"/><path d="M-4 21C8 14 14 18 24 27C43 43 74 48 100 48C126 48 157 43 176 27C186 18 192 14 204 21V104H-4Z" fill="#D2B384"/>`, ' preserveAspectRatio="none"');
-  const PLATES = {
-    go: button('#FF8A1E', '#FFC063', '#C4481A'), 'go-d': button('#F57C12', '#FFB04A', '#C4481A', 1), buy: button('#35B84A', '#86E36C', '#127058'), 'buy-d': button('#2CA843', '#6ED95E', '#127058', 1),
-    lock: button('#7A7696', '#9D99B8', '#4D4775'), 'lock-d': button('#726E8E', '#918DAE', '#4D4775', 1), dark: button('#4A3E92', '#6A5DB8', '#2A2060'), 'dark-d': button('#43378A', '#5F52AC', '#2A2060', 1), cream: button('#FFF0D2', '#FFFFFF', '#D3A878'), 'cream-d': button('#FBE6C0', '#FFFFFF', '#D3A878', 1),
-    card: card('#3E3378'), cardlit: card('#4F4397'), cardcream: card('#FFF0D2', INK, '#D3A878'), tag: tag(), body: body(), head: header(false), headv: header(true), crack: strip('#FFF0D2'), crackdark: strip('#2C2358'), maingo: BIG('#FF8A1E', '#FFAA3F', '#C4481A'), mainlock: BIG('#7A7696', '#918DAE', '#4D4775'), jump: round('#FFF0D2', '#FFFFFF', '#D3A878'), burst: burst('#FF8A1E', '#FFC021'), cup: cup(),
-  };
+  function develop() { const t0 = performance.now(); let n = 0; while (waiting.length && (n === 0 || performance.now() - t0 < 7)) { n++; shootPet(waiting.shift()); } if (waiting.length) requestAnimationFrame(develop); else cam.busy = 0; }
+  function shootPet(name) { const [k, id, fin] = name.split('/'); let pet = null; if (k === 'bar') { const B = EGG.bars; try { if (B && B.has(+id)) { const b = B.create(+id), g = new cam.T.Group(); b.obj.rotation.set(.1, -.92, .42, 'ZYX'); g.add(b.obj); photo(g, 0, 0).toBlob(bl => setPic(name, URL.createObjectURL(bl)), 'image/webp', .9); b.dispose(); } else delete asked[name]; } catch (e) { console.warn('bar picture', name, e); } return; } try { pet = cam.make(+id, fin); } catch (e) { console.warn('pet picture', name, e); } if (!pet) return; photo(pet).toBlob(bl => setPic(name, URL.createObjectURL(bl)), 'image/webp', .9); if (pet.dispose) pet.dispose(); }
+  function photo(pet, raw, turn = -.42) { // -> canvas. raw: without the dark edge
+    const { T, N, sc, c, rt, r, buf } = cam, m = pet.mesh || pet; m.rotation.y = turn; sc.add(m); m.updateMatrixWorld(true); const b = new T.Box3().setFromObject(m, true), s = b.getSize(new T.Vector3()), q = b.getCenter(new T.Vector3()), R = Math.max(s.y, s.x * .98) * .53, d = R / Math.tan(c.fov * Math.PI / 360) + s.z * .4;
+    c.position.set(q.x, q.y + d * .16, q.z + d); c.lookAt(q); c.near = d * .1; c.far = d * 4; c.updateProjectionMatrix();
+    const o = r.getRenderTarget(), a = r.getClearAlpha(), cc = r.getClearColor(new T.Color()), sh = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; r.setClearColor(0, 0); r.setRenderTarget(rt); r.clear(); r.render(sc, c); r.readRenderTargetPixels(rt, 0, 0, N, N, buf); r.setRenderTarget(o); r.setClearColor(cc, a); r.shadowMap.autoUpdate = sh; sc.remove(m);
+    const w = doc.createElement('canvas'), g = w.getContext('2d'), v = doc.createElement('canvas'); w.width = w.height = v.width = v.height = N; const im = g.createImageData(N, N); for (let y = 0; y < N; y++) im.data.set(buf.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), y * N * 4); g.putImageData(im, 0, 0); if (raw) return w; let x0 = N, x1 = 0, y0 = N, y1 = 0; for (let y = 0, k = 3; y < N; y++) for (let x = 0; x < N; x++, k += 4) if (im.data[k] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } if (x1 < x0) return v;
+    // the same thick dark edge as every other picture
+    const e = v.getContext('2d'), L = N * .026, bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = Math.min(1.7, (N - 2 * L - 2) / Math.max(bw, bh)), put = (dx, dy) => e.drawImage(w, x0, y0, bw, bh, (N - bw * k) / 2 + dx, (N - bh * k) / 2 + dy, bw * k, bh * k);
+    for (let i = 0; i < 20; i++) put(Math.cos(i * Math.PI / 10) * L, Math.sin(i * Math.PI / 10) * L); e.globalCompositeOperation = 'source-in'; e.fillStyle = '#150C2B'; e.fillRect(0, 0, N, N); e.globalCompositeOperation = 'source-over'; put(0, 0); return v;
+  }
 
-  // ---------- sheets ----------
+  // ---------------------------------------------------------------- small parts
+  const fitF = (s, w, m) => `min(${m}rem,${(w / (String(s).length * .66)).toFixed(2)}cqw)`; // a font size at which the words are at most w percent of their card wide, never more than m rem
   const btn = (c, act, inner, extra = '') => `<button class="btn ${c}" data-act="${act}" ${extra}>${inner}</button>`;
-  const price = (o, act) => o.state === 'max' ? `<span class="done">${pic('tick')}<b>${esc(o.maxText || 'Full')}</b></span>` : btn(o.can ? 'buy' : 'lock', act, `${pic('coin')}<b class="t">${fmt(o.price)}</b>`, `aria-label="Buy ${esc(o.name)} for ${fmt(o.price)} coins"${o.can ? '' : ' aria-disabled="true"'}`);
-  const pips = o => o.max ? `<span class="pips" aria-label="Level ${o.level} of ${o.max}">${Array.from({ length: Math.min(o.max, 15) }, (_, i) => `<i${i < Math.round(o.level / o.max * Math.min(o.max, 15)) ? ' class="on"' : ''}></i>`).join('')}</span>` : '';
-  const TABS = (a, tr) => `<div class="tabs">${[['shop', 'Weights'], ['trails', 'Egg paint']].map(([k, n]) => `<button data-act="tab:${k}" class="${k === a ? 'on' : ''}" aria-pressed="${k === a}"><b>${n}</b></button>`).join('')}</div>`;
-  const starRow = (n, gold) => `<span class="stars${gold ? ' gold' : ''}" aria-label="${n} of 5 stars">${[0, 1, 2, 3, 4].map(i => pic('star', i < n ? '' : 'shade')).join('')}</span>`;
-  const RARE = ['Common', 'Rare', 'Epic', 'Legendary', 'Mythic', 'Secret'];
-  const TRAIL_BG = ['#7A5CC8', '#C9A2F0', '#2B4FB0', '#FFE9B0', '#FFC02E', '#2B4FB0', '#FF6A9A', '#7FE0C0', '#FFA23A', '#FFB0D8', '#FFD94A', '#FF7A4A'];
+  const name2 = s => { s = String(s); const w = s.split(' '), l2 = s.length > 11 && w.length > 1; if (!l2) return T(s, 'nm', 90, 1.32); let k = 1, best = 99; for (let i = 1; i < w.length; i++) { const n = Math.max(w.slice(0, i).join(' ').length, w.slice(i).join(' ').length); if (n < best) { best = n; k = i; } } return `<b class="t nm w2" style="font-size:${fitF('x'.repeat(best), 90, 1.32)}">${esc(w.slice(0, k).join(' '))}<br>${esc(w.slice(k).join(' '))}</b>`; }; // long pet names take two lines
+  const T = (s, c = '', w, m) => w ? `<b class="t ${c}" style="font-size:${fitF(s, w, m)}">${esc(s)}</b>` : `<b class="t ${c}">${esc(s)}</b>`;
+  const priceBtn = (o, act, label) => btn('price ' + (o.can ? 'green' : 'red'), act, T(cash(o.cost)), `aria-label="Buy ${esc(label)} for ${cash(o.cost)}"${o.can ? '' : ' aria-disabled="true"'}`);
+  const bar = (v, c = '') => `<span class="bar ${c}"><i style="width:${(clamp(v) * 100).toFixed(1)}%"></i></span>`;
+  const finChip = f => { const q = FINS()[f]; return f && q ? `<span class="chip fin" style="--c:${q.color || '#fff'}">${pic('gem/' + q.key)}${T(q.name)}</span>` : ''; };
+  const sizeChip = s => { const q = SIZES()[s]; return s && q ? `<span class="chip size s${s}">${T(q.name)}</span>` : ''; };
+  const petPic = (id, fin, c = '') => pic(`pet/${id}${fin && FINS()[fin] ? '/' + FINS()[fin].key : ''}`, 'pp ' + c);
+  const toggle = (on_, a) => `<span class="sw${on_ ? ' on' : ''}"${a || ''}><i><b class="t">${on_ ? 'ON' : 'OFF'}</b></i></span>`;
 
+  // ---------------------------------------------------------------- panels
+  const UPC = { power: ['#ff4a2a', '#ffb52a'], cash: ['#0a8f4a', '#a8f04a'], luck: ['#0a7ab8', '#5af0c8'], auto: ['#2a3ad8', '#5ac8ff'], double: ['#c01a8a', '#ff9ad0'], triple: ['#5a1ad0', '#d08aff'], slots: ['#8a4a1a', '#ffc86a'], bar: ['#3a3f78', '#9ab0f0'] };
   const SHEETS = {
-    shop: { title: 'Feed & Seed', pic: 'shop', wallet: true, draw(d) {
-      return { top: TABS('shop'), list: d.rows.map(o => [o.id, `<article class="row${o.big ? ' big' : ''}${o.state === 'max' ? ' full' : ''}">${pic(o.pic)}<div class="tx">${o.tag ? `<em>${esc(o.tag)}</em>` : ''}<h3>${esc(o.name)}</h3><p>${esc(o.line)}</p>${pips(o)}</div>${price(o, 'buy:' + o.id)}</article>`]), cls: 'rows' }; } },
-    trails: { title: 'Egg Paint', pic: 'trail', wallet: true, draw(d) {
-      return { top: TABS('trails'), list: d.cards.map((o, i) => [o.id, `<article class="paint ${o.state}" style="--bg:${o.bg || TRAIL_BG[i % 12]}">${pic(o.pic || 'trail/' + i)}${o.state === 'locked' ? pic('lock', 'lk') : ''}<div class="lab"><h3>${esc(o.name)}</h3><p>${esc(o.line)}</p>${o.state === 'on' ? `<span class="done">${pic('tick')}<b>In use</b></span>` : o.state === 'own' ? btn('go', 'trail:' + o.id, '<b class="t">Use</b>') : price(o, 'trail:' + o.id)}</div></article>`]), cls: 'paints' }; } },
-    album: { title: d => d.pages[d.page].name, sub: d => `Page ${d.page + 1} of ${d.pages.length}`, pic: d => d.pages[d.page].pic, draw(d) {
-      const g = d.pages[d.page], n = g.pets.filter(p => p.found).length;
-      return { list: g.pets.map((p, i) => [d.page + ':' + i, `<article class="pet r${p.rarity}${p.found ? '' : ' miss'}${p.golden ? ' golden' : ''}"><em>${RARE[p.rarity]}</em>${pic('pet/' + p.id, p.found ? '' : 'shade')}<div class="cup"><h3>${p.found ? esc(p.name) : '? ? ?'}</h3>${p.found ? starRow(p.stars, p.golden) : `<p>${esc(p.odds)}</p>`}</div></article>`]), cls: 'carton',
-        foot: `${g.half || g.full ? `<div class="reward">${[[3, g.half], [6, g.full]].filter(x => x[1]).map(([k, r]) => `<span class="${n >= k ? 'got' : ''}">${n >= k ? pic('tick') : `<b class="n">${Math.min(n, k)}/${k}</b>`}<p>${esc(r)}</p></span>`).join('')}</div>` : ''}<nav class="pager">${btn('dark arw', 'page:' + (d.page - 1), '<i class="tri l"></i>', `aria-label="Previous page"${d.page ? '' : ' disabled'}`)}<div class="dots">${d.pages.map((q, i) => { const c = q.pets.filter(p => p.found).length; return `<button data-act="page:${i}" class="${i === d.page ? 'on' : ''} ${c === 6 ? 'all' : c ? 'some' : ''}" aria-label="${esc(q.name)}, ${c} of 6"><i></i></button>`; }).join('')}</div>${btn('dark arw', 'page:' + (d.page + 1), '<i class="tri r"></i>', `aria-label="Next page"${d.page < d.pages.length - 1 ? '' : ' disabled'}`)}</nav>` }; } },
-    rebirth: { title: 'Rebirth', pic: 'reborn', draw(d) {
-      const side = (t, c, a) => `<section class="${c}"><h3>${t}</h3><ul>${a.map(([p, n]) => `<li>${pic(p)}<span>${esc(n)}</span></li>`).join('')}</ul></section>`;
-      return { html: `<div class="reb"><div class="prize"><i class="ray"></i>${pic(d.pic)}<h2 class="t">${esc(d.name)}</h2></div><div class="mult"><span>${pic('glove')}<b>x${d.str[0]}</b><i class="tri r"></i><b class="up">x${d.str[1]}</b></span><span>${pic('coin')}<b>x${d.coin[0]}</b><i class="tri r"></i><b class="up">x${d.coin[1]}</b></span></div><div class="two">${side('You keep', 'keep', d.keep)}${side('Starts again', 'reset', d.reset)}</div></div>`,
-        foot: d.can ? btn('go wide', 'rebirth', `${pic('helmet')}<b class="t">Rebirth</b>`) : `<div class="need"><p>${esc(d.need)}</p>${bar(d.frac)}</div>${btn('lock wide', 'rebirth', `${pic('lock')}<b class="t">Not yet</b>`, 'aria-disabled="true"')}` }; } },
-    places: { title: 'Sky Map', pic: 'map', draw(d) {
-      const o = d.list.find(p => p.sel) || d.list[0];
-      return { list: d.list.map((p, i) => ({ p, i })).reverse().map(({ p, i }) => [i, `<button class="band z${i}${p.sel ? ' sel' : ''}${p.open ? '' : ' shut'}" data-act="place:${i}" aria-label="${esc(p.name)}, ${p.open ? p.found + ' of 6 pets' : 'not reached'}"${p.sel ? ' aria-current="true"' : ''}>${pic('hen/' + i, p.open ? '' : 'shade')}<span class="nm"><b>${esc(p.name)}</b><small>${esc(p.height)}</small></span><span class="ct">${p.open ? p.found === 6 ? pic('tick') : `<b>${p.found}/6</b>` : pic('lock')}</span></button>`]), cls: 'sky',
-        foot: `<div class="spot"><div class="six">${o.pets.map(p => pic('pet/' + p.id, p.found ? '' : 'shade')).join('')}</div><div class="paws"><span>${[0, 1, 2, 3].map(i => pic('paw', i < o.paws ? '' : 'shade')).join('')}</span><p>${esc(o.hint)}</p></div>${o.open ? btn('go wide', 'throwAt', `${pic('egg')}<b class="t">Throw here</b>`) : btn('lock wide', 'none', `${pic('lock')}<b class="t">Throw higher</b>`, 'aria-disabled="true"')}</div>` }; } },
-    settings: { title: 'Settings', pic: 'gear', small: true, draw(d) {
-      return { html: `<div class="opts">${d.rows.map(o => `<button class="opt${o.on ? ' on' : ''}" role="switch" aria-checked="${!!o.on}" data-act="set:${o.id}">${pic(o.pic)}<span><b>${esc(o.name)}</b><small>${esc(o.line)}</small></span><i class="sw"><i></i></i></button>`).join('')}</div>` }; } },
-    rest: { title: 'All saved!', pic: 'hen/10', small: true, draw(d) {
-      return { html: `<div class="rest">${pic(d.pic || 'helmet/1')}<h2 class="t">${esc(d.name)}</h2><p>${esc(d.line)}</p></div>`, foot: `<div class="pair">${btn('dark wide', 'rest:stop', '<b class="t">Take a break</b>')}${btn('go wide', 'rest:go', '<b class="t">Keep playing</b>')}</div>` }; } },
+    trails: { title: 'Trail Shop', pic: 'trail', cls: 'wide', draw(d) {
+      const L = d.slice().sort((a, b) => a.cost - b.cost || a.i - b.i), best = L.filter(o => !o.owned && o.can).pop();
+      return { cls: 'cards', focus: best || L.find(o => !o.owned), list: L.map(o => [o.i, `<article class="tc${o.worn ? ' worn' : ''}${o.owned ? ' own' : ''}"><i class="art" style="${cardArt(o.i)}"></i><h3>${T(o.key === 'secret' && !o.owned ? '???' : o.name, '', 88, 2.45)}</h3><em style="--c:${RT[o.r]}">${T(rarName(o.r))}</em><span class="pill"><b class="t"><i>x${o.mult}</i> Strength</b></span>${o.worn ? btn('done', 'none', pic('tick') + T('WEARING'), 'tabindex="-1"') : o.owned ? btn('blue', 'trail:' + o.i, T('WEAR')) : priceBtn(o, 'trail:' + o.i, o.name + ' trail')}${o === best ? pic('point', 'ptr') : ''}</article>`]) }; } },
+    shop: { title: 'Upgrades', pic: 'shop', cls: 'wide', draw(d) {
+      return { cls: 'cards ups', list: d.map(o => { const c = UPC[o.key] || UPC.bar, full = o.level >= o.max; return [o.key, `<article class="tc upg${full ? ' own' : ''}${o.open === false ? ' shut' : ''}" style="--a:${c[0]};--b:${c[1]}"><i class="art rays"></i><h3>${T(o.name, '', 88, 2.45)}</h3><em>${T(o.max > 1 ? `Level ${o.level}` : full ? 'Yours' : 'One time')}</em>${pic('up/' + o.key, 'big')}<span class="pill ln2">${T(o.line)}</span>${full ? btn('done', 'none', pic('tick') + T(o.max > 1 ? 'MAX' : 'OWNED'), 'tabindex="-1"') : o.open === false ? btn('grey', 'none', pic('lock') + T(o.where || 'LATER', '', 58, 1.9), 'aria-disabled="true"') : priceBtn(o, 'buy:' + o.key, o.name)}</article>`]; }) }; } },
+    index: { title: () => tab === 'dragons' ? 'Dragons' : 'Index', pic: () => tab === 'dragons' ? 'dragon/jungle' : 'index', cls: 'wide index', extra: () => tab === 'dragons' ? `${(S.dragons || []).filter(q => q.met).length}/${(S.dragons || []).length}` : `${S.petCount || 0}/${S.petTotal || 0}`,
+      draw(d) {
+        const strip = `<div class="strip">${d.map((s, i) => `<button class="${tab === 'pets' && i === page ? 'on' : ''}${s.seen ? '' : ' shut'}" data-act="page:${i}" aria-label="${esc(s.name)}, ${s.found} of ${s.total}">${pic('land/' + i)}<b class="t">${s.seen ? `${s.found}/${s.total}` : ''}</b>${s.seen ? s.found >= s.total ? pic('tick', 'ok') : '' : pic('lock', 'lk')}</button>`).join('')}${S.rebirthPets ? `<button class="${tab === 'rebirth' ? 'on' : ''}" data-act="page:rebirth" aria-label="Rebirth pets">${pic('reborn')}<b class="t">${S.rebirthPets.filter(q => q.found).length}/${S.rebirthPets.length}</b></button>` : ''}${S.dragons ? `<button class="drg ${tab === 'dragons' ? 'on' : ''}" data-act="page:dragons" aria-label="Dragons">${pic('dragon/fire')}<b class="t">${S.dragons.filter(q => q.met).length}/${S.dragons.length}</b></button>` : ''}</div>`;
+        const tile = q => { const r = q.r != null ? q.r : q.pet ? q.pet.r : 0, nm = q.name || (q.pet && q.pet.name); return `<button class="pt r${r}${q.found ? '' : ' miss'}" style="--c:${RC[r]}" data-act="detail:${q.id}" aria-label="${q.found ? esc(nm) : 'Not found yet'}">${petPic(q.id, 0)}<span class="ch"><b class="t">${q.need ? 'Rebirth ' + q.need : q.now ? oneIn(1 / q.now) : oneIn(q.oneIn || 1)}</b></span>${name2(q.found ? nm : '???')}<span class="gems">${finsOf(q).map((g, f) => f && g ? pic('gem/' + FINS()[f].key) : '').join('')}</span></button>`; };
+        if (tab === 'dragons') return { top: strip, html: `<div class="dgs">${S.dragons.map(o => { const q = (D().DRAGONS || [])[o.i] || o; return `<article class="dg${o.met ? '' : ' miss'}" style="--c:${q.color || '#8af'}"><i class="art rays"></i>${pic('dragon/' + o.key)}${T(o.met ? o.name.replace(' Dragon', '') : '???', 'nm', 88, 2)}<b class="t ch">${oneIn(q.oneIn)}</b><span class="dl"><b class="t lk">${pic('clover')}x${q.luck}</b></span><span class="four">${DFIN().map((f, j) => pic('gem/' + f.gem, (o.finishes ? o.finishes[j] && o.finishes[j].met : j === 0 && o.met) ? '' : 'off')).join('')}</span></article>`; }).join('')}</div>` };
+        if (tab === 'rebirth') return { top: strip, html: `<div class="lvs one"><section class="lv"><header><b class="t nmr">${pic('reborn')}</b><span>${T('Rebirth pets')}<small>One more with some rebirths</small></span></header><div class="pts">${S.rebirthPets.map(tile).join('')}</div></section></div>` };
+        const s = d[page] || d[0]; return { top: strip, html: `<h2 class="sec" style="--c:${hue(page)}">${T(s.name)}${s.done ? pic('tick') : ''}</h2><div class="lvs">${s.levels.map((l, k) => `<section class="lv${l.reached ? '' : ' shut'}${l.aimed ? ' aimed' : ''}" style="--c:${hue(page)}"><header><b class="t nmr">${NUM[k]}</b><span><b>${esc(cap(l.look || l.name))}</b><small>${l.reached ? `${l.found}/${l.pets.length} found` : 'Throw higher'}</small></span>${l.canAim ? btn((l.aimed ? 'green' : 'blue') + ' aim', 'aim:' + (l.aimed ? 'off' : l.level), T(l.aimed ? 'AIMED' : 'AIM'), `aria-pressed="${!!l.aimed}"`) : pic('lock')}</header><div class="pts">${l.pets.map(tile).join('')}</div></section>`).join('')}</div>` }; } },
+    pets: { title: 'My Pets', pic: 'paw', cls: 'side pink', extra: d => `<span>YOUR PEN</span> <i>${d.used}/${d.slots}</i>`, extraHtml: true, draw(d) {
+      return { cls: 'rows', empty: `<p class="none">${pic('egg')}${T('Throw an egg to find a pet!')}</p>`, list: d.bag.map(o => [o.uid, `<article class="row${o.inPen ? ' in' : ''}" style="--c:${RC[o.r]}"><div class="th r${o.r}">${petPic(o.id, o.finish)}${o.inPen ? `<b class="t tag">PEN</b>` : ''}</div><div class="tx"><span class="tags"><em>${oneIn(o.oneIn)}</em>${finChip(o.finish)}${sizeChip(o.size != null ? o.size : o.huge ? SIZES().length - 1 : 0)}</span><h3>${T(plainName(o), '', 97, 1.95)}</h3><b class="t inc">${rate(o.inc)}</b></div>${btn(o.inPen ? 'dark' : 'blue', (o.inPen ? 'takeOut:' : 'putIn:') + o.uid, T(o.inPen ? 'TAKE OUT' : 'PUT IN', 'two2'))}<button class="lock${o.lock ? ' on' : ''}" data-act="lock:${o.uid}" aria-pressed="${!!o.lock}" aria-label="${o.lock ? 'Unlock' : 'Lock'} ${esc(o.name)}">${pic(o.lock ? 'lock' : 'unlock')}</button></article>`]),
+        foot: btn('yellow', 'equipBest', T('Equip Best')) + (d.next != null ? btn('pink' + (d.canSlot ? '' : ' cant'), 'buy:slots', `${T('+1 SLOT')}<small class="t">${cash(d.next)}</small>`, d.canSlot ? '' : 'aria-disabled="true"') : '') + btn('red', 'sell:all', `${T('Sell')}<small class="t">${d.spares && d.spares.n ? `${d.spares.n} for ${cash(d.spares.cash)}` : 'no spares'}</small>`, d.spares && d.spares.n ? '' : 'aria-disabled="true"') }; } },
+    rebirth: { title: 'Rebirth', pic: 'reborn', cls: 'medium', draw(d) {
+      const row = (p, n, a, b) => `<div class="mul">${pic(p)}<span><small>${n}</small><b class="t">x${a}</b><i class="chev"></i><b class="t up">x${b}</b></span></div>`, L = { cash: ['cash', 'Cash'], strength: ['arm', 'Strength'], bar: ['bar', 'Weights'], pets: ['pals', 'Pets'], trails: ['trail', 'Trails'], power: ['up/power', 'Throw Power'], luck: ['up/luck', 'Luck'], slots: ['paw', 'Pen slots'], auto: ['auto', 'Auto Lift'], double: ['up/double', 'Double Throw'], triple: ['up/triple', 'Triple Throw'] }, li = (a, keep) => a.map(k => keep && k === 'cash' ? ['up/cash', 'Pet Cash'] : L[k]).filter(Boolean).map(q => `<li>${pic(q[0])}<span>${q[1]}</span></li>`).join('');
+      return { html: `<div class="rb"><div class="rl">${row('up/power', 'Strength per lift', d.str, d.strNext)}${row('up/cash', 'Cash from pets', d.cash, d.cashNext)}</div>${d.pet ? `<div class="prize"><i class="rays"></i>${petPic(d.pet.id, 0)}<b class="t">NEW PET</b></div>` : `<div class="prize"><i class="rays"></i>${pic('reborn')}</div>`}<div class="kl"><section class="keep"><h3>${T('You keep')}</h3><ul>${li(d.keeps, 1)}</ul></section><section class="lose"><h3>${T('Starts again')}</h3><ul>${li(d.loses)}</ul></section></div></div>`,
+        foot: d.ready ? btn('green huge', 'rebirth', T('REBIRTH')) : `<div class="need">${pic('land/' + Math.floor((d.level || 0) / 3))}<div><b class="t">Reach ${esc(d.name)}</b>${bar(d.part)}</div></div>` }; } },
+    settings: { title: 'Settings', pic: 'gear', cls: 'medium small', draw(d) {
+      return { html: `<div class="opts">${d.map(o => o.pick ? `<div class="opt">${pic(o.pic || 'gear')}<b class="t">${esc(o.name)}</b><span class="swatches">${o.pick.map((c, i) => `<button data-act="set:${o.id}=${i}" class="${i === o.at ? 'on' : ''}" style="--c:${c}" aria-label="${esc(o.name)} ${i + 1}" aria-pressed="${i === o.at}"></button>`).join('')}</span></div>` : `<button class="opt" role="switch" aria-checked="${!!o.on}" data-act="set:${o.id}">${pic(o.pic)}<b class="t">${esc(o.name)}</b>${toggle(o.on)}</button>`).join('')}</div>` }; } },
+    away: { title: 'Welcome back!', pic: 'pals', cls: 'medium small', draw(d) { return { html: `<div class="away">${pic('sell')}<p>Your pets earned</p><b class="t">${cash(d.cash)}</b></div>`, foot: btn('green huge', 'claim:away', T('CLAIM')) }; } },
   };
-  const bar = v => `<span class="bar"><i style="width:${(pct(v) * 100).toFixed(1)}%"></i></span>`;
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '', hue = i => { const s = (D().SECTIONS || [])[i]; return s && s.hue || '#6ad84a'; };
+  const plainName = o => (o.pet && o.pet.name) || o.name;
+  const finsOf = q => q.finishes || q.fins || FINS().map((f, i) => i === 0 ? q.found : !!q[f.key]);
+  const DFIN = () => (D().DRAGON_FINISHES || [{ key: 'normal' }, { key: 'golden' }, { key: 'crystal' }, { key: 'cosmic' }]).map((f, j) => Object.assign({ gem: ['plain', 'gold', 'crystal', 'cosmic'][j] || 'plain' }, f));
 
   function drawSheet() {
     const k = S.sheet, w = el.sheet;
-    if (!k) { if (!w.hidden) { w.hidden = true; w.dataset.k = ''; root.classList.remove('open'); if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true }); } return; }
-    const def = SHEETS[k], d = S[k]; if (!def || !d) return; const fresh = w.dataset.k !== k;
-    const f = v => typeof v === 'function' ? v(d) : v;
-    if (fresh) { for (const q in sig) if (q[0] === '#') delete sig[q]; w.dataset.k = k; w.className = 'sheet s-' + k + (def.small ? ' small' : ''); if (w.hidden) lastFocus = doc.activeElement; w.hidden = false; root.classList.add('open'); el.list.replaceChildren(); el.list.scrollTop = 0; pop(el.panel, 'drop'); }
-    const t = f(def.title), long = t.length; text(el.title, t); el.title.dataset.len = long > 16 ? 'xl' : long > 11 ? 'l' : long > 8 ? 'm' : ''; text(el.sub, f(def.sub) || ''); setP(el.hpic, f(def.pic)); show(el.wallet, def.wallet); el.wallet.lastElementChild.textContent = fmt(S.coins);
-    const key = '#' + k + (k === 'album' ? d.page : ''), turned = k === 'album' && !fresh && sig['#pg'] !== undefined && sig['#pg'] !== d.page; sig['#pg'] = d.page;
-    const o = def.draw(d);
-    if (!same('#top', o.top || '')) { el.top.innerHTML = o.top || ''; show(el.top, o.top); }
-    if (!same('#foot', o.foot || '')) { const a = doc.activeElement && el.foot.contains(doc.activeElement) ? doc.activeElement.dataset.act : null; el.foot.innerHTML = o.foot || ''; show(el.foot, o.foot); if (a) { const n = el.foot.querySelector(`[data-act="${a}"]:not([disabled])`); if (n) n.focus({ preventScroll: true }); } }
-    el.list.className = 'list ' + (o.cls || '');
-    if (o.html != null) { if (!same(key, o.html)) el.list.innerHTML = o.html; }
-    else { // keyed list: only rows whose text changed are replaced, so scroll, focus and press states survive
-      const kids = el.list.children, focus = doc.activeElement && el.list.contains(doc.activeElement) ? doc.activeElement.dataset.act : null;
-      o.list.forEach(([id, html], i) => { const old = kids[i]; if (old && old._h === html) return; const n = h(html); n._h = html; n._id = id; if (old) { const grew = old._id === id; old.replaceWith(n); if (grew && !fresh && k !== 'places') pop(n, 'bought'); } else el.list.append(n); });
-      while (kids.length > o.list.length) kids[kids.length - 1].remove();
-      if (focus) { const n = el.list.querySelector(`[data-act="${focus}"]`); if (n) n.focus({ preventScroll: true }); }
-      if (k === 'places' && (fresh || sig['#sel'] !== d.list.findIndex(p => p.sel))) { sig['#sel'] = d.list.findIndex(p => p.sel); const n = el.list.querySelector('.sel'); if (n) el.list.scrollTop = n.offsetTop - (el.list.clientHeight - n.offsetHeight) / 2; }
+    if (!k) { if (!w.hidden) { w.hidden = true; w.dataset.k = ''; detail = null; root.classList.remove('open', 'side'); on.sound('close'); if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true }); } return; }
+    const def = SHEETS[k], d = S[k]; if (!def || !d) return; const fresh = w.dataset.k !== k, f = v => typeof v === 'function' ? v(d) : v;
+    if (fresh) { for (const q in sig) if (q[0] === '#') delete sig[q]; w.dataset.k = k; w.className = 'sheet s-' + k + ' ' + (def.cls || ''); if (w.hidden) lastFocus = doc.activeElement; w.hidden = false; root.classList.add('open'); root.classList.toggle('side', /side/.test(def.cls)); el.body.replaceChildren(); el.body.scrollTop = el.body.scrollLeft = 0; pop(el.panel, 'drop'); on.sound('open'); }
+    text(el.title, f(def.title)); setP(el.hpic, f(def.pic)); const xt = f(def.extra) || ''; if (!same('#x', xt)) { if (def.extraHtml) el.extra.innerHTML = xt; else text(el.extra, xt); show(el.extra, xt); }
+    const sw = k === 'shop' && (S.show || {}).trails !== false ? ['trails', 'trail', 'Trail Shop'] : k === 'trails' && (S.show || {}).shop !== false ? ['shop', 'shop', 'Upgrades'] : null; if (!same('#swap', [sw, (S.badge || {})[sw && sw[0]]])) { show(el.swap, sw); if (sw) { el.swap.dataset.act = 'open:' + sw[0]; el.swap.setAttribute('aria-label', sw[2]); el.swap.innerHTML = pic(sw[1]) + ((S.badge || {})[sw[0]] ? '<em class="badge">!</em>' : ''); } }
+    const o = def.draw(d), key = '#b' + tab + page;
+    if (!same('#top', o.top || '')) { const s = el.top.firstElementChild, L = s ? s.scrollLeft : 0; el.top.innerHTML = o.top || ''; show(el.top, o.top); if (el.top.firstElementChild) { el.top.firstElementChild.scrollLeft = L; const n = el.top.querySelector('.on'); if (n && (fresh || !L)) { const p = n.parentElement; p.scrollLeft = n.offsetLeft - p.clientWidth / 2 + n.offsetWidth / 2; } } }
+    if (!same('#foot', o.foot || '')) { el.foot.innerHTML = o.foot || ''; show(el.foot, o.foot); }
+    el.body.className = 'body ' + (o.cls || '');
+    if (o.html != null) { if (sig['#k'] !== key || sig[key] !== o.html) { const moved = sig['#k'] !== undefined && sig['#k'] !== key; sig['#k'] = key; sig[key] = o.html; const y = moved ? 0 : el.body.scrollTop; el.body.innerHTML = o.html; el.body.scrollTop = y; } }
+    else {
+      const kids = el.body.children, act = doc.activeElement && el.body.contains(doc.activeElement) ? doc.activeElement.dataset.act : null; if (kids[0] && kids[0]._id === undefined) el.body.replaceChildren();
+      if (!o.list.length && o.empty) { el.body.innerHTML = o.empty; } else {
+        o.list.forEach(([id, html], i) => { const old = kids[i]; if (old && old._h === html) return; const n = h(html); n._h = html; n._id = id; if (old) { const mine = old._id === id; old.replaceWith(n); if (mine && !fresh) pop(n, 'bought'); } else el.body.append(n); });
+        while (kids.length > o.list.length) kids[kids.length - 1].remove();
+        if (act) { const n = el.body.querySelector(`[data-act="${act}"]`); if (n) n.focus({ preventScroll: true }); }
+        if (fresh && o.focus) { const i = o.list.findIndex(q => q[0] === o.focus.i), n = kids[i]; if (n) el.body.scrollLeft = n.offsetLeft - el.body.clientWidth / 2 + n.offsetWidth / 2; }
+      }
     }
-    if (turned) { pop(el.list, 'turn'); el.list.scrollTop = 0; }
-    if (fresh) el.close.focus({ preventScroll: true });
+    drawDetail(); edges(); if (fresh) el.done.focus({ preventScroll: true });
+  }
+  function edges() { const b = el.body, c = b.classList.contains('cards'); el.more.hidden = !c || b.scrollLeft > b.scrollWidth - b.clientWidth - 8; el.less.hidden = !c || b.scrollLeft < 8; b.classList.toggle('fr', c && !el.more.hidden); b.classList.toggle('fl', c && !el.less.hidden); }
+  function drawDetail() {
+    let q = null; if (detail != null && S.sheet === 'index') { (S.index || []).forEach(s => s.levels.forEach(l => l.pets.forEach(p => { if (p.id === detail) q = p; }))); (S.rebirthPets || []).forEach(p => { if (p.id === detail) q = p; }); }
+    if (same('#det', q)) return; show(el.det, q); if (!q) { el.det.innerHTML = ''; return; } const p = q.pet || (D().PETS || [])[q.id] || q, r = p.r || 0, fs = finsOf(q), sz = q.sizes && q.sizes.length ? q.sizes : SIZES().map((s, i) => i === 0 ? q.found : !!q.huge);
+    el.det.innerHTML = `<div class="dcard r${r}${q.found ? '' : ' miss'}" style="--c:${RC[r]}"><div class="big"><i class="rays"></i>${petPic(q.id, 0)}<b class="t rar" style="--c:${RT[r]}">${rarName(r)}</b></div><div class="inf"><h3>${T(q.found ? p.name : '???', '', 94, 3.4)}</h3><p>${q.found ? esc(p.line || '') : p.need ? `Comes with rebirth ${p.need}` : `Hides in ${esc(((D().LEVELS || [])[p.level] || {}).name || 'the sky')}`}</p><div class="st"><span>${pic('clover')}<b class="t">${q.need ? 'Rebirth ' + q.need : oneIn(q.now ? 1 / q.now : q.oneIn || 1)}</b></span><span>${pic('cash')}<b class="t">${rate(p.inc || 0)}</b></span></div><div class="fins">${FINS().map((g, i) => `<span class="chip fin${fs[i] ? '' : ' off'}" style="--c:${g.color || '#fff'}">${pic('gem/' + (g.key || 'plain'))}${T(g.name || 'Normal')}</span>`).join('')}</div><div class="fins">${SIZES().map((g, i) => `<span class="chip size s${i}${sz[i] ? '' : ' off'}">${T(g.name || 'NORMAL')}</span>`).join('')}</div></div>${btn('red done2', 'detail:off', T('BACK'))}</div>`; pop(el.det.firstElementChild, 'drop');
   }
 
-  // ---------- HUD ----------
+  // ---------------------------------------------------------------- the world HUD
+  let shown = 0, target_ = 0, rolling = 0;
+  function roll() { const d = target_ - shown; shown = Math.abs(d) < Math.max(1, target_ * .0005) ? target_ : shown + d * .22; text(el.cash, cash(shown)); if (shown !== target_) rolling = requestAnimationFrame(roll); else rolling = 0; }
   function drawHud() {
-    root.dataset.mode = S.mode;
-    if (!same('coins', S.coins)) { const t = fmt(S.coins); if (el.coins.textContent !== t) text(el.coins, t); }
-    if (!same('str', S.strength)) text(el.str, fmt(S.strength));
-    if (!same('rate', S.rate)) { text(el.rate, S.rate ? `+${fmt(S.rate)}/s` : ''); show(el.rate, S.rate); }
-    if (!same('menu', S.menu)) for (const k of ['shop', 'album', 'rebirth']) { const m = (S.menu || {})[k] || {}, n = el['m_' + k]; show(n, m.show !== false); const b = n.querySelector('.badge'); show(b, m.badge); text(b, m.badge === true ? '!' : String(m.badge || '')); }
-    if (!same('goal', S.goal)) { const g = S.goal; show(el.goal, g); if (g) { setP(el.gpic, g.pic || 'flag'); text(el.gtext, g.text); text(el.gnum, g.num || (g.max ? `${fmt(g.now)} / ${fmt(g.max)}` : '')); const v = g.max ? pct(g.now / g.max) : g.frac; show(el.gbar, v != null); el.gbar.firstElementChild.style.width = pct(v) * 100 + '%'; el.goal.classList.toggle('full', v >= 1); if (el.goal._t !== g.text) { el.goal._t = g.text; pop(el.goal, 'swing'); } } }
-    if (!same('main', S.main)) { const m = S.main || {}; show(el.main, S.main); el.main.classList.toggle('off', !!m.off); el.main.dataset.kind = m.kind || ''; text(el.mlabel, m.label || ''); text(el.msub, m.sub || ''); setP(el.mpic, m.pic || 'bar'); el.main.setAttribute('aria-label', [m.label, m.sub].filter(Boolean).join(', ')); text(el.mkey, m.key || ''); show(el.mkey, m.key); }
-    if (!same('jump', S.jump)) { show(el.jump, S.jump !== false); text(el.jkey, (S.jump && S.jump.key) || ''); show(el.jkey, S.jump && S.jump.key); }
-    if (!same('stick', S.stick)) show(el.stick, S.stick !== false);
-    if (!same('gear', S.gear)) show(el.gear, S.gear !== false);
-    if (!same('labels', S.labels)) { const a = (S.labels || []).slice(0, 2); el.labels.innerHTML = a.map(o => `<div class="wl"><b class="t">${esc(o.text)}</b>${o.sub ? `<small class="t">${esc(o.sub)}</small>` : ''}</div>`).join(''); }
-    (S.labels || []).slice(0, 2).forEach((o, i) => { const n = el.labels.children[i]; if (n) n.style.transform = `translate(${o.x}px,${o.y}px) translate(-50%,-100%)`; });
-    if (!same('hint', S.hint)) { text(el.hint, S.hint || ''); show(el.hint, S.hint); }
-    if (!same('hatch', S.hatch)) drawHatch(S.hatch);
-    if (!same('fl', S.flight && [S.flight.place, S.flight.names, S.flight.bestAt, S.flight.luck, S.flight.skip])) drawLadder(S.flight);
+    root.dataset.mode = S.mode; if (S.sheet) root.dataset.sheet = S.sheet; else delete root.dataset.sheet; const s = S.show || {}, vis = (k, n) => show(n, s[k] !== false);
+    if (!same('cash', S.cash)) { const up = S.cash > target_; target_ = S.cash || 0; if (!same('cash1', 1) || S.still) shown = target_; if (up && target_ > shown * 1.02) pop(el.cashbox); if (!rolling) roll(); }
+    if (!same('str', S.strength)) text(el.str, fmt(S.strength)); if (!same('rate', S.rate)) { text(el.rate, rate(S.rate || 0)); show(el.ratebox, S.rate); }
+    if (!same('show', S.show)) { ['lift', 'throw', 'auto', 'shop', 'index', 'rebirth', 'pets', 'jump', 'gear'].forEach(k => { const n = el['b_' + k], was = n.hidden; vis(k, n); if (was && !n.hidden) pop(n, 'enter'); }); }
+    if (!same('badge', S.badge)) for (const k of ['shop', 'index', 'rebirth', 'pets']) { const v = (S.badge || {})[k], n = el['b_' + k].querySelector('.badge'); show(n, v); text(n, v === true ? '!' : v || ''); }
+    if (!same('auto', S.auto)) { el.b_auto.classList.toggle('on', !!S.auto); el.b_auto.setAttribute('aria-pressed', !!S.auto); }
+    if (!same('per', [S.perLift, S.bar])) { text(el.per, '+' + fmt(S.perLift || 1)); setP(el.barpic, S.bar != null ? 'bar/' + S.bar : 'bar'); }
+    if (!same('two', S.two)) el.two.innerHTML = (S.two || []).slice(0, 2).map(o => `<button class="ptile r${o.r}" data-act="open:pets" style="--c:${RC[o.r]}" aria-label="Your pets">${petPic(o.id, o.finish)}</button>`).join('');
+    if (!same('goal', S.goal)) { const g = S.goal; show(el.goal, g); if (g) { setP(el.gpic, goalPic(g.pic)); text(el.gtext, g.text); const r = !!g.ready; el.goal.classList.toggle('ready', r); text(el.gpay, g.pay ? '+' + cash(g.pay) : ''); show(el.gclo, g.clovers); if (g.clovers) el.gclo.innerHTML = '+' + g.clovers + pic('clover'); el.gbar.firstElementChild.style.width = clamp(r ? 1 : g.now / g.max) * 100 + '%'; text(el.gnum, r ? '' : g.max > 1 && g.max < 1e4 ? `${fmt(g.now)}/${fmt(g.max)}` : ''); show(el.gclaim, r); if (el.goal._t !== g.text || el.goal._r !== r) { el.goal._t = g.text; el.goal._r = r; pop(el.goal, 'swing'); } } }
+    if (!same('point', S.point)) { root.dataset.point = S.point || ''; }
+    if (!same('multi', S.multi)) { const m = S.multi; show(el.multi, m); if (m) { text(el.mname, (m.n > 2 ? 'TRIPLE' : 'DOUBLE') + ' THROW'); el.msw.innerHTML = toggle(m.on); el.multi.setAttribute('aria-checked', !!m.on); } }
+    if (!same('clover', S.clover)) { const c = S.clover; show(el.clover, c && (c.n || c.on)); if (c) { text(el.cl1, (c.luck || 10) + 'x LUCK'); text(el.cl2, c.on ? 'READY!' : 'TAP TO USE 1'); text(el.cl3, c.n + ' LEFT'); el.clover.classList.toggle('on', !!c.on); } }
+    if (!same('fl', S.flight)) drawFlight(S.flight); if (!same('dr', S.dragon)) drawDragon(S.dragon);
   }
-  function drawHatch(o) {
-    show(el.hatch, o); if (!o) return;
-    el.hatch.className = `hatch r${o.rarity}${o.repeat ? ' repeat' : ''}${o.golden ? ' golden' : ''}`;
-    el.hatch.innerHTML = `<div class="plate"><div class="in"><em class="kind"><b class="t">${o.golden ? 'Golden!' : o.repeat ? 'Star up' : 'New pet'}</b></em><h2 class="t">${esc(o.name)}</h2><p class="meta"><b class="rar">${RARE[o.rarity]}</b><span>${esc(o.odds)}</span><span class="inc">${pic('coin')}+${fmt(o.income)}/s</span></p>${o.repeat ? starRow(o.stars, o.golden) : ''}${o.line ? `<p class="ln">${esc(o.line)}</p>` : ''}${o.repeat ? '' : btn('go wide', 'hatchOk', `<b class="t">${esc(o.button || 'Into the pen')}</b>`)}</div></div>`;
-    if (o.repeat) { const s = el.hatch.querySelectorAll('.stars .pic')[o.stars - 1]; if (s) s.classList.add('new'); }
-    pop(el.hatch, 'rise');
+  const goalPic = n => { if (!n) return 'star'; const [k, i] = n.split(':'); return { lift: 'bar', level: 'land/' + Math.floor(i / 3), trail: 'trail', pets: 'pals', slots: 'paw', power: 'up/power', auto: 'up/auto', double: 'up/double', triple: 'up/triple', rebirth: 'reborn', egg: 'egg' }[k] || (k === 'bar' ? 'bar/' + i : n); };
+  const eggPic = t => pics['tegg/' + t] ? 'tegg/' + t : 'egg', TITLES = () => D().TITLES || D().EGGS || [];
+  function drawFlight(f) {
+    if (!f) return; const s = (D().SECTIONS || [])[f.section] || {}, c = f.color || lift(s.hue || '#6ae83a'); el.head.style.setProperty('--c', c); text(el.place, f.place || s.name || ''); setP(el.land, 'land/' + f.section); const t = TITLES()[f.title || 0] || {}, dr = S.dragon && (D().DRAGONS || [])[S.dragon.i];
+    el.ecard.style.setProperty('--c', dr ? dr.color : lift((t.shell || ['#9af07a'])[0])); setP(el.epic, dr && pics['degg/' + dr.key] ? 'degg/' + dr.key : eggPic(f.title || 0)); text(el.etitle, f.name || (dr ? dr.name.replace('Dragon', 'Egg') : cap((t.name || 'Basic').toLowerCase().replace(/ (\w)/g, m => m.toUpperCase())) + ' Egg')); text(el.eplace, `${s.name || ''} ${NUM[f.tier || 0]}`); el.eplace.style.setProperty('--c', c); const l = x(f.luck || 1); if (el.eluck.textContent !== l) { text(el.eluck, l); pop(el.eluckbox, 'hit'); } show(el.ecount, f.eggs > 1); text(el.ecount, 'x' + f.eggs);
   }
-  function drawLadder(f) {
-    if (!f) return; const L = f.names || [];
-    el.ladder.innerHTML = `<i class="pole"><i></i></i>` + L.map((n, i) => `<span class="st z${i}${i < f.place ? ' past' : i === f.place ? ' now' : i === f.place + 1 ? ' next' : ''}" style="bottom:${i / (L.length - 1) * 100}%"><i class="disc">${pic('hen/' + i, i <= f.place ? '' : 'shade')}</i>${i === f.place || i === f.place + 1 ? `<b>${esc(n)}</b>` : ''}</span>`).join('') + (f.bestAt != null ? `<span class="fbest" style="bottom:${pct(f.bestAt) * 100}%">${pic('flag')}</span>` : '') + `<span class="fegg">${pic(f.egg || 'egg')}</span>`;
-    el.fegg = el.ladder.querySelector('.fegg'); el.fill = el.ladder.querySelector('.pole i'); show(el.luck, f.luck); text(el.luck.lastElementChild, f.luck || ''); show(el.skip, f.skip); text(el.skip, f.skip || '');
-  }
-  // per-frame values
+  const lift = c => { const n = parseInt(c.slice(1), 16), v = [n >> 16, n >> 8 & 255, n & 255].map(q => q / 255), M = Math.max(...v), m = Math.min(...v), d = M - m, L = Math.max(.6, Math.min(.74, (M + m) / 2 + .06)), sat = d ? d / (1 - Math.abs(M + m - 1)) : 0, s2 = sat < .12 ? sat : Math.min(1, sat * 1.25 + .1), a = s2 * Math.min(L, 1 - L), H = d ? (M === v[0] ? ((v[1] - v[2]) / d + 6) % 6 : M === v[1] ? (v[2] - v[0]) / d + 2 : (v[0] - v[1]) / d + 4) * 2 : 0; return '#' + [0, 8, 4].map(q => { const k = (q + H) % 12; return Math.round(255 * (L - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }).join(''); }; // a sky colour made bright and rich enough for lettering
+  const dragonName = o => { const q = (D().DRAGONS || [])[o.i] || o, f = o.finish ? DFIN()[o.finish] : null, FN = ['', 'Golden', 'Crystal', 'Cosmic'][o.finish || 0]; return { q, name: (f ? (f.name || FN) + ' ' : '') + q.name, luck: q.luck * (f && f.luck || 1), oneIn: o.oneIn || q.oneIn * (f && f.oneIn || [1, 10, 50, 250][o.finish || 0]) }; };
+  function drawDragon(o) { if (!o) return; const { q, name, oneIn: n, luck } = dragonName(o); el.dhead.style.setProperty('--c', q.color || '#6cf'); text(el.dname, name); text(el.dodds, `(${oneIn(n)})`); el.dhead.classList.toggle('long', name.length > 11); el.dhead.style.setProperty('--k', Math.min(1, 15.5 / name.length).toFixed(3)); setP(el.dpic, 'degg/' + q.key); if (S.flight) { delete sig.fl; } setLuck(o.luck || 1, o.max || luck); }
+  function setLuck(v, max) { el.dhead._max = max || el.dhead._max || 1; text(el.dluck, x(v) + ' LUCK'); el.dfill.style.transform = `scaleX(${(el.dhead._max > 1 ? clamp((v - 1) / (el.dhead._max - 1)) : 1).toFixed(3)})`; }
+
   function tick(o) {
-    const b = o.bounce, f = o.flight, a = o.arrow;
-    if (b) { const v = pct(b.v); el.gfill.style.transform = `scaleY(${v.toFixed(3)})`; el.gegg.style.transform = `translateY(${(-v * el.tube.clientHeight).toFixed(1)}px)`; const z = v >= (b.perfect || .9) ? 'perfect' : v >= (b.great || .7) ? 'great' : ''; if (el.gauge.dataset.z !== z) el.gauge.dataset.z = z; if (!same('gz', [b.perfect, b.great])) { el.gauge.style.setProperty('--pf', b.perfect || .9); el.gauge.style.setProperty('--gr', b.great || .7); } }
-    if (f && el.fegg) { const y = pct(f.frac); el.fegg.style.transform = `translateY(${(-y * el.ladder.clientHeight).toFixed(1)}px)`; el.fill.style.transform = `scaleY(${y.toFixed(4)})`; const t = typeof f.h === 'number' ? fmt(f.h) + ' m' : f.h; if (t !== el.alt.textContent) text(el.alt, t); }
-    if ('arrow' in o) { show(el.arrow, a); if (a) el.arrow.style.transform = `translate(${a.x}px,${a.y}px) translate(-50%,-50%) rotate(${a.angle || 0}rad)`; }
+    if (o.meter != null) { const v = clamp(o.meter); el.mark.style.transform = `translateY(${(-v * el.tube.clientHeight).toFixed(1)}px)`; const z = v >= .92 ? 'top' : v >= .7 ? 'high' : ''; if (el.meter.dataset.z !== z) el.meter.dataset.z = z; }
+    const f = o.flight; if (f) { if (f.h != null) text(el.alt, f.h); if (f.y != null) el.line.style.transform = `translateY(${f.y.toFixed(1)}px)`; if (f.seg != null) for (let i = 0; i < 3; i++) { const v = clamp(f.seg - i), n = el.segs.children[i], q = v.toFixed(3); if (n._v !== q) { n._v = q; n.firstElementChild.style.transform = `scaleX(${q})`; n.classList.toggle('full', v >= 1); } } }
+    if (o.dragonLuck != null) setLuck(o.dragonLuck);
+    if ('arrow' in o) { const a = o.arrow; show(el.arrow, a); if (a) el.arrow.style.transform = `translate(${a.x}px,${a.y}px) translate(-50%,-50%) rotate(${a.angle || 0}rad)`; }
   }
 
-  // ---------- one message at a time ----------
-  const RANK = { number: 0, counter: 1, banner: 2 }, queue = []; let now = null, timer = 0;
-  function say(o) { o = typeof o === 'string' ? { text: o } : o; o.kind = o.kind || 'banner'; if (o.key) { const i = queue.findIndex(q => q.key === o.key); if (i >= 0) { queue[i] = o; return; } if (now && now.key === o.key) { now = null; queue.unshift(o); return next(); } } queue.push(o); queue.sort((a, b) => RANK[a.kind] - RANK[b.kind]); if (!now) next(); }
-  function next() {
-    clearTimeout(timer); if (held && !queue.some(q => q.force)) { timer = setTimeout(next, 90); return; }
-    now = queue.shift(); if (!now) { el.say.replaceChildren(); root.classList.remove('signed'); return; } const o = now, n = h(o.kind === 'banner' && (o.sign || o.pic) ? `<div class="sign${o.pic ? '' : ' nopic'}"><div class="face">${o.pic ? pic(o.pic) : ''}<div><b>${esc(o.text)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</div></div></div>` : `<div class="shout ${o.kind} ${o.tone || ''}"><b class="t">${esc(o.text)}</b>${o.sub ? `<small class="t">${esc(o.sub)}</small>` : ''}</div>`);
-    if (o.x != null) { n.style.left = o.x + 'px'; n.style.top = o.y + 'px'; n.classList.add('at'); }
-    el.say.replaceChildren(n); root.classList.toggle('signed', n.className.startsWith('sign')); const ms = o.ms || (o.kind === 'number' ? 650 : o.kind === 'counter' ? 900 : 1900);
-    timer = setTimeout(() => { n.classList.add('out'); timer = setTimeout(() => { now = null; next(); }, 160); }, ms);
-  }
+  // ---------------------------------------------------------------- words
+  const queue = []; let now = null, timer = 0;
+  function say(o) { o = typeof o === 'string' ? { text: o } : o; if (o.key && now && now.key === o.key) { now = null; queue.unshift(o); return next(); } queue.push(o); if (!now) next(); }
+  function next() { clearTimeout(timer); now = queue.shift(); if (!now) { el.say.replaceChildren(); return; } const o = now, n = h(`<div class="toast ${o.tone || ''}">${o.pic ? pic(o.pic) : ''}<span><b class="t">${esc(o.text)}</b>${o.sub ? `<small class="t">${esc(o.sub)}</small>` : ''}</span></div>`); el.say.replaceChildren(n); timer = setTimeout(() => { n.classList.add('out'); timer = setTimeout(() => { now = null; next(); }, 170); }, o.ms || 1800); }
   let pumpT = 0;
-  function pump(total, streak = 1, at) { el.pump.hidden = false; text(el.pump.firstElementChild, '+' + fmt(total)); el.pump.style.setProperty('--g', Math.min(1.7, 1 + streak * .035).toFixed(2)); if (at) { el.pump.style.left = at.x + 'px'; el.pump.style.top = at.y + 'px'; } pop(el.pump, 'hit'); clearTimeout(pumpT); pumpT = setTimeout(() => { el.pump.hidden = true; }, 900); }
+  function pump(total, streak = 1, at) { el.pump.hidden = false; text(el.pump.firstElementChild, '+' + fmt(total)); el.pump.style.setProperty('--g', Math.min(1.8, 1 + streak * .05).toFixed(2)); el.pump.classList.toggle('mega', streak > 0 && streak % 10 === 0); if (at) { el.pump.style.left = at.x + 'px'; el.pump.style.top = at.y + 'px'; } pop(el.pump, 'hit'); clearTimeout(pumpT); pumpT = setTimeout(() => { el.pump.hidden = true; }, 900); }
+  // Giant lettering, drawn as SVG: a dark block with depth, a coloured edge, the painted face, a gloss band. Fits any width by itself.
+  // STY: [light, colour, deep, glow 0..1, rays 0..1, special]
+  const STY = { title: [['#fff', '#ffd2a0', '#e88a4a', 0, 0], ['#f2ffb0', '#74ea3a', '#128a2a', .3, .5], ['#e0fbff', '#3ec4ff', '#1450e0', .45, .7], ['#f8dcff', '#b75cff', '#5512cc', .6, .8], ['#fff8a8', '#ffb41a', '#ee4408', .7, .9], ['#ffe4fa', '#ff52c4', '#2a78ff', .8, 1, 'glint'], ['#ffc0ff', '#b03aff', '#3c08a8', .85, 1, 'glint'], ['#fffcd8', '#ffc61a', '#dc5c00', .9, 1, 'glint'], ['#ffdcb0', '#ff2c56', '#7e0240', .95, 1, 'glint'], ['', '', '', 1, 1, 'rainbow']], rar: [['#fff', '#b9c9e0', '#66779a', 0, 0], ['#d8f4ff', '#3aa4ff', '#1146d4', .35, .5], ['#fadcff', '#c25cff', '#5e12d2', .6, .8], ['#fffac8', '#ffc01e', '#e66600', .85, 1, 'glint'], ['#ffd8de', '#ff3c6c', '#900438', .95, 1, 'glint'], ['', '', '', 1, 1, 'rainbow']], mega: [['#fffab0', '#ffb01a', '#f03e08', .7, .9, 'glint']], new: [['#f4ffc0', '#74ea3a', '#128a2a', .4, .8]], place: [null, .25, 0], bar: [null, .4, 0], dragon: [null, .8, 1, 'glint'] };
+  let slamT = 0, uid = 0, ruler = null;
+  const wide = s => { ruler = ruler || doc.createElement('canvas').getContext('2d'); ruler.font = '900 100px Mont'; return ruler.measureText(s).width - s.length * 1.5; };
+  function letters(s, c, sp) {
+    const w = wide(s) + 56, id = 'sl' + (++uid), X = `x="50%" y="104" text-anchor="middle" font-family="Mont,sans-serif" font-weight="900" font-size="100" letter-spacing="-1.5" stroke-linejoin="round"`, t = esc(s), rb = sp === 'rainbow';
+    const face = rb ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="${w}" y1="0" y2="30" spreadMethod="repeat">${['#ff4ad0', '#ff9a3a', '#ffe84a', '#5aff8a', '#3ac8ff', '#a85aff', '#ff4ad0'].map((k, i) => `<stop offset="${i / 6}" stop-color="${k}"/>`).join('')}<animateTransform attributeName="gradientTransform" type="translate" from="0" to="${w.toFixed(0)}" dur="1.5s" repeatCount="indefinite"/></linearGradient>` : `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="32" y2="106"><stop offset="0" stop-color="${c[0]}"/><stop offset=".44" stop-color="${c[1]}"/><stop offset=".5" stop-color="${mixTo(c[1], -.1)}"/><stop offset="1" stop-color="${c[2]}"/></linearGradient>`;
+    return { w, html: `<svg class="wd" viewBox="0 0 ${w.toFixed(0)} 138" style="aspect-ratio:${(w / 138).toFixed(3)}" aria-hidden="true"><defs>${face}<linearGradient id="${id}h" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>${sp === 'glint' ? `<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="0" x2="90" y1="0" y2="34"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/><animateTransform attributeName="gradientTransform" type="translate" from="-120" to="${(w + 700).toFixed(0)}" dur="1.5s" begin="0s" repeatCount="indefinite"/></linearGradient>` : ''}</defs><text ${X} dy="9" stroke="#0b0520" stroke-width="27" fill="#0b0520">${t}</text><text ${X} stroke="#150c2b" stroke-width="27" fill="#150c2b">${t}</text><text ${X} dy="5" stroke="${rb ? '#4a1a9a' : mixTo(c[2], -.35)}" stroke-width="7" fill="${rb ? '#4a1a9a' : mixTo(c[2], -.35)}">${t}</text><text ${X} fill="url(#${id})" stroke="url(#${id})" stroke-width="2">${t}</text><text ${X} fill="none" stroke="url(#${id}h)" stroke-width="2.6">${t}</text>${sp === 'glint' ? `<text ${X} fill="url(#${id}g)">${t}</text>` : ''}</svg>` };
+  }
+  function slam(o) {
+    const words = o.text.split(' '), lines = o.lines || (o.text.length > 13 && words.length > 1 ? (() => { let b = 1, d = 1e9; for (let i = 1; i < words.length; i++) { const q = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length); if (q < d) { d = q; b = i; } } return [words.slice(0, b).join(' '), words.slice(b).join(' ')]; })() : [o.text]);
+    const [k, i] = (o.style || 'place').split('/'); let c = (STY[k] || STY.place)[+i || 0]; if (!c) { const q = STY[k] && STY[k][0] === null ? STY[k] : STY.place, m = o.color || '#6ad8ff'; c = [mixTo(m, .62), m, mixTo(m, -.42), q[1], q[2], q[3]]; }
+    const L = lines.map(s => letters(s, c, c[5])), sub = o.sub ? letters(o.sub, k === 'dragon' ? c : ['#fff', '#eef4ff', '#a8bce8'], k === 'dragon' && c[5]) : null, W = Math.max(...L.map(q => q.w), sub ? sub.w * .62 : 0), rows = L.length + (sub ? .72 : 0);
+    const n = h(`<div class="sl k-${k}" role="img" aria-label="${esc(o.text + (o.sub ? ', ' + o.sub : ''))}" style="--W:${(W / 100).toFixed(2)};--R:${rows};--c:${c[1] || '#b06aff'};--glow:${c[3]}">${c[4] ? `<i class="sray" style="opacity:${c[4]}"></i>` : ''}${L.map((q, j) => `<div class="ln l${j}">${q.html}</div>`).join('')}${sub ? `<div class="ln sub">${sub.html}</div>` : ''}</div>`);
+    el.slam.replaceChildren(n); clearTimeout(slamT); if (!o.hold) slamT = setTimeout(() => { n.classList.add('out'); slamT = setTimeout(() => n.remove(), 260); }, o.ms || 1100); on.sound('slam'); return n;
+  }
+  const mixTo = (c, k) => '#' + [1, 3, 5].map(i => { const v = parseInt(c.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
+  const title = (i, o) => slam(Object.assign({ text: (TITLES()[i] || { name: 'LUCKY' }).name, style: 'title/' + i }, o)), dragon = (i, finish, o) => { const q = dragonName({ i, finish }); return slam(Object.assign({ text: q.name.toUpperCase(), sub: oneIn(q.oneIn), style: 'dragon', color: q.q.color, ms: 1700 }, o)); };
 
-  // ---------- build ----------
+  // ---------------------------------------------------------------- build
+  function size() { const W = innerWidth, H = innerHeight, up = W < H * .8, u = up ? Math.min(1.35, W / 440) : Math.max(.62, Math.min(1.34, W / 960, H / 436)); doc.documentElement.style.fontSize = (u * 10).toFixed(3) + 'px'; if (root) { root.classList.toggle('up', up); root.classList.toggle('low', !up && H / u < 560); } }
   function init(o = {}) {
-    on = Object.assign({}, NOOP, o.on); base = o.base || ''; const st = doc.documentElement.style; for (const k in PLATES) st.setProperty('--p-' + k, PLATES[k]);
-    addPics(ATLAS, base + 'assets/icons.webp'); (o.sheets || []).forEach(s => addPics(s));
-    const m = (k, n) => `<button class="menu" data-act="open:${k}" data-r="m_${k}" aria-label="${n}">${pic({ shop: 'shop', album: 'pet', rebirth: 'helmet' }[k])}<b class="t">${n}</b><em class="badge" hidden></em></button>`;
-    root = o.root || doc.getElementById('ui'); root.innerHTML = `
-<div class="hud">
-  <div class="stats"><div class="stat coins" data-r="coinbox">${pic('coin')}<b data-r="coins">0</b><small data-r="rate" hidden></small></div><div class="stat str" data-r="strbox">${pic('glove')}<b data-r="str">0</b></div></div>
-  <div class="goal" data-r="goal" hidden>${pic('flag').replace('<i', '<i data-r="gpic"')}<div><b data-r="gtext"></b><span class="gl"><span class="bar" data-r="gbar"><i></i></span><small data-r="gnum"></small></span></div></div>
-  <nav class="menus">${m('shop', 'Shop')}${m('album', 'Pets')}${m('rebirth', 'Rebirth')}</nav>
-  <button class="cog" data-act="open:settings" data-r="gear" aria-label="Settings">${pic('gear')}</button>
-  <div class="stick" data-r="stick" aria-label="Move">${pic('white')}<i class="yolk" data-r="yolk">${pic('yolk')}</i></div>
-  <button class="jump" data-r="jump" aria-label="Jump">${pic('boot')}<kbd data-r="jkey" hidden></kbd></button>
-  <button class="main" data-r="main" hidden><span class="mt"><b class="t" data-r="mlabel"></b><small class="t" data-r="msub"></small></span>${pic('bar').replace('<i', '<i data-r="mpic"')}<kbd data-r="mkey" hidden></kbd></button>
-</div>
+    on = Object.assign({}, NOOP, o.on); base = o.base || ''; addPics(ATLAS, base + 'assets/icons.webp'); (o.sheets || []).forEach(s => addPics(s)); root = o.root || doc.getElementById('ui');
+    const P = (n, r, c = '') => pic(n, c).replace('<i', `<i data-r="${r}"`), tile = (k, n, p) => `<button class="tile ${k}" data-act="open:${k}" data-r="b_${k}" aria-label="${n}">${pic(p)}<b class="t">${n}</b><em class="badge" hidden></em></button>`;
+    root.innerHTML = `
+<div class="film"><i></i><i></i></div>
+<div class="layer sky" data-r="l_sky"></div>
+<div class="tapzone" data-r="tapzone"></div>
 <div class="labels" data-r="labels"></div><i class="arrow" data-r="arrow" hidden></i>
-<div class="gauge" data-r="gauge"><div class="scale"><b>Perfect</b></div><div class="tube" data-r="tube"><i class="fill" data-r="gfill"></i><i class="zone"></i></div><span class="gegg" data-r="gegg">${pic('egg')}</span></div>
-<b class="hint t" data-r="hint" hidden></b>
-<div class="flight"><b class="alt t" data-r="alt"></b><div class="luck" data-r="luck" hidden>${pic('feather')}<b></b></div><div class="ladder" data-r="ladder"></div><b class="skip t" data-r="skip" hidden></b></div>
+<div class="hud">
+  <button class="gear" data-act="open:settings" data-r="b_gear" aria-label="Settings">${pic('gear')}</button>
+  <div class="left"><nav class="tiles">${tile('shop', 'Shop', 'shop')}${tile('index', 'Index', 'index')}${tile('rebirth', 'Rebirth', 'reborn')}</nav>
+    <div class="nums"><div class="num str" data-r="strbox">${pic('arm')}<b class="t" data-r="str">0</b></div><div class="num cash" data-r="cashbox">${pic('cash')}<b class="t" data-r="cash">$0</b></div><div class="num rate" data-r="ratebox" hidden>${pic('pals')}<b class="t" data-r="rate"></b></div></div></div>
+  <div class="goal" data-r="goal" hidden><div class="gin"><div class="gtx"><b class="t gd">DONE!</b><b class="t" data-r="gtext"></b><span class="gl"><span class="bar" data-r="gbar"><i></i></span><b class="t" data-r="gnum"></b><b class="t pay" data-r="gpay"></b><b class="t pay clo" data-r="gclo" hidden></b></span></div>${btn('green', 'claim:goal', T('CLAIM'), 'data-r="gclaim" hidden')}</div>${P('star', 'gpic')}</div>
+  <div class="right"><button class="petbtn" data-act="open:pets" data-r="b_pets" aria-label="Pets"><span>${pic('paw')}</span><b class="t">Pets</b><em class="badge" hidden></em></button></div>
+  <button class="jump" data-r="b_jump" aria-label="Jump"><svg viewBox="0 0 60 60"><path d="M30 8 52 33H41V51H19V33H8Z"/></svg></button>
+  <div class="stick" data-r="stick"><i data-r="knob"></i></div>
+  <div class="mid"><div class="acts">
+    <button class="act lift" data-r="b_lift" aria-label="Lift">${P('bar', 'barpic')}<span><b class="t">LIFT</b><small class="t" data-r="per">+1</small></span></button>
+    <button class="act throw" data-r="b_throw" aria-label="Throw">${pic('egg')}<span><b class="t">THROW!</b></span></button>
+    <button class="act auto" data-act="auto" data-r="b_auto" aria-label="Auto Lift">${pic('auto')}<b class="t">AUTO</b></button></div>
+    <div class="two" data-r="two"></div></div>
+</div>
+<div class="meter" data-r="meter"><div class="tube" data-r="tube"><i class="col"></i></div><i class="mark" data-r="mark"></i><b class="t tap">TAP TO THROW!</b></div>
+<button class="cancel" data-r="cancel" aria-label="Hold to cancel"><i></i><b>HOLD TO CANCEL</b></button>
+<button class="clv" data-act="clover" data-r="clover" hidden>${pic('clover')}<span class="cp"><b class="t" data-r="cl1"></b><small class="t" data-r="cl2"></small></span><span class="cn">${pic('clover')}<b class="t" data-r="cl3"></b></span></button>
+<button class="multi" data-act="multi" data-r="multi" role="switch" hidden><b class="t" data-r="mname"></b><span data-r="msw"></span></button>
+<div class="flight"><div class="fh" data-r="head"><div class="fnm"><b class="t" data-r="place"></b>${P('land/0', 'land')}</div><div class="segs" data-r="segs">${NUM.map(n => `<span><i></i><b class="t">${n}</b></span>`).join('')}</div></div>
+  <div class="hl" data-r="line"><b class="t" data-r="alt"></b><i></i></div>
+  <div class="dh" data-r="dhead"><b class="t dn" data-r="dname"></b><b class="t od" data-r="dodds"></b>${P('degg/jungle', 'dpic')}<div class="lb"><i data-r="dfill"></i>${pic('clover')}<b class="t" data-r="dluck"></b></div></div>
+  <div class="ec" data-r="ecard"><span class="ep">${P('egg', 'epic')}<b class="t" data-r="ecount" hidden></b></span><div><b class="t et" data-r="etitle"></b><b class="pl t" data-r="eplace"></b></div><div class="el" data-r="eluckbox">${pic('clover')}<b class="t" data-r="eluck">1x</b><small class="t">LUCK</small></div></div></div>
+<div class="layer show" data-r="l_show"></div>
 <div class="pump" data-r="pump" hidden><b class="t"></b></div>
 <div class="say" data-r="say" role="status" aria-live="polite"></div>
-<div class="hatch" data-r="hatch" hidden></div>
-<div class="sheet" data-r="sheet" role="dialog" aria-modal="true" aria-labelledby="ui-title" hidden><div class="panel" data-r="panel"><header>${pic('shop').replace('<i', '<i data-r="hpic"')}<div class="hd"><h1 class="t" id="ui-title" data-r="title"></h1><p data-r="sub"></p><span class="wallet" data-r="wallet">${pic('coin')}<b></b></span></div>${btn('dark close', 'close', pic('close'), 'data-r="close" aria-label="Close"')}</header><div class="top" data-r="top" hidden></div><div class="list" data-r="list" tabindex="-1"></div><footer data-r="foot" hidden></footer></div></div>`;
-    root.querySelectorAll('[data-r]').forEach(n => { el[n.dataset.r] = n; });
-    wire(); return EGG.ui;
+<div class="slam" data-r="slam" aria-live="polite"></div>
+<div class="sheet" data-r="sheet" role="dialog" aria-modal="true" aria-labelledby="ui-title" hidden><div class="panel" data-r="panel"><header>${P('shop', 'hpic')}<h1 class="t" id="ui-title" data-r="title"></h1><span class="xtra t" data-r="extra" hidden></span><button class="btn yellow swap" data-r="swap" hidden></button>${btn('red donebtn', 'close', T('DONE'), 'data-r="done"')}</header><div class="case"><div class="top" data-r="top" hidden></div><div class="body" data-r="body" tabindex="-1"></div><button class="nav l" data-act="scroll:-1" data-r="less" aria-label="Back" hidden><i class="chev"></i></button><button class="nav r" data-act="scroll:1" data-r="more" aria-label="More" hidden><i class="chev"></i></button><footer data-r="foot" hidden></footer></div></div><div class="det" data-r="det" hidden></div></div>`;
+    root.querySelectorAll('[data-r]').forEach(n => { el[n.dataset.r] = n; }); size(); addEventListener('resize', () => { size(); if (S.sheet) edges(); }); wire(); return EGG.ui;
   }
-  function act(a) {
-    const i = a.indexOf(':'), k = i < 0 ? a : a.slice(0, i), v = i < 0 ? '' : a.slice(i + 1), num = v !== '' && !isNaN(v) ? +v : v;
-    if (k === 'close') on.close(S.sheet); else if (k === 'open') on.open(v); else if (k === 'tab') on.tab(v); else if (k === 'set') on.set(v); else if (k === 'throwAt') on.throwAt(S.places.list.findIndex(p => p.sel)); else if (NOOP[k]) on[k](num);
-  }
+  const act_ = { page(v) { tab = v === 'dragons' || v === 'rebirth' ? v : 'pets'; if (tab === 'pets') page = +v; detail = null; drawSheet(); on.sound('page'); }, detail(v) { detail = v === 'off' ? null : +v; drawDetail(); on.sound('tap'); }, scroll(v) { const n = el.body.firstElementChild, w = n ? n.offsetWidth + 10 : 200; el.body.scrollBy({ left: v * w * Math.max(1, Math.floor(el.body.clientWidth / w) - 1), behavior: 'smooth' }); }, close() { on.close(S.sheet); }, none() {}, auto() { on.auto(!S.auto); }, multi() { on.multi(!(S.multi && S.multi.on)); }, clover() { on.clover(!(S.clover && S.clover.on)); }, sell(v) { on.sell(v === 'all' ? undefined : +v); }, aim(v) { on.aim(v === 'off' ? null : +v); }, lock(v) { const o = S.pets && S.pets.bag.find(q => q.uid === +v); on.lock(+v, !(o && o.lock)); }, set(v) { const [k, i] = v.split('='); on.set(k, i === undefined ? undefined : +i); } };
+  function act(a) { const i = a.indexOf(':'), k = i < 0 ? a : a.slice(0, i), v = i < 0 ? undefined : a.slice(i + 1), q = v !== undefined && v !== '' && !isNaN(v) ? +v : v; if (act_[k]) act_[k](q); else if (on[k]) on[k](q); }
   function wire() {
-    root.addEventListener('click', e => { const n = e.target.closest('[data-act]'); if (n && !n.disabled) { if (n.getAttribute('aria-disabled') === 'true') pop(n, 'no'); act(n.dataset.act); } else if (e.target === el.sheet) on.close(S.sheet); else if (e.target.closest('.hatch.repeat')) on.skip(); });
-    root.addEventListener('contextmenu', e => e.preventDefault());
-    // the main and jump buttons answer on touch-down; keyboard "click" has detail 0
-    const hold = (n, f) => { let d = 0; n.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); d = 1; n.classList.add('down'); try { n.setPointerCapture(e.pointerId); } catch (x) {} f(true); }); const up = () => { if (d) { d = 0; n.classList.remove('down'); f(false); } }; n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up); n.addEventListener('lostpointercapture', up); n.addEventListener('click', e => { if (!e.detail) { f(true); f(false); } }); };
-    hold(el.main, v => on.main(v)); hold(el.jump, v => { if (v) on.jump(); });
-    // fried-egg stick: the yolk follows the thumb
-    let id = null; const st = el.stick, mv = e => { const r = st.getBoundingClientRect(), R = r.width * .36; let x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2; const l = Math.hypot(x, y), k = l > R ? R / l : 1; x *= k; y *= k; el.yolk.style.transform = `translate(${x}px,${y}px)`; on.stick(x / R, y / R); };
-    st.addEventListener('pointerdown', e => { id = e.pointerId; try { st.setPointerCapture(id); } catch (x) {} st.classList.add('down'); mv(e); }); st.addEventListener('pointermove', e => { if (e.pointerId === id) mv(e); });
-    const end = e => { if (e.pointerId !== id) return; id = null; st.classList.remove('down'); el.yolk.style.transform = ''; on.stick(0, 0); }; st.addEventListener('pointerup', end); st.addEventListener('pointercancel', end);
-    // album swipe
-    let sx = null, sy = 0; el.list.addEventListener('pointerdown', e => { sx = S.sheet === 'album' ? e.clientX : null; sy = e.clientY; }); el.list.addEventListener('pointerup', e => { if (sx == null) return; const d = e.clientX - sx; sx = null; if (Math.abs(d) > 50 && Math.abs(d) > Math.abs(e.clientY - sy) * 1.5) turn(d < 0 ? 1 : -1); });
+    root.addEventListener('click', e => { const n = e.target.closest('[data-act]'); if (n && !n.disabled) { const no = n.getAttribute('aria-disabled') === 'true'; if (no) pop(n, 'no'); on.sound(no ? 'no' : /^(buy|trail|rebirth|claim|sell)/.test(n.dataset.act) ? 'buy' : 'tap'); if (!(no && n.dataset.act === 'none')) act(n.dataset.act); } else if (e.target === el.sheet) on.close(S.sheet); else if (e.target === el.det) act_.detail('off'); });
+    root.addEventListener('contextmenu', e => e.preventDefault()); el.body.addEventListener('scroll', edges, { passive: true });
+    el.body.addEventListener('wheel', e => { if (el.body.classList.contains('cards') && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { el.body.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    // these answer when the finger goes down; a keyboard "click" has detail 0
+    const hold = (n, f) => { let d = 0; n.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); d = 1; n.classList.add('down'); try { n.setPointerCapture(e.pointerId); } catch (q) {} f(true); }); const up = () => { if (d) { d = 0; n.classList.remove('down'); f(false); } }; ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => n.addEventListener(t, up)); n.addEventListener('click', e => { if (!e.detail) { f(true); f(false); } }); };
+    hold(el.b_lift, v => { if (v) pop(el.barpic, 'pump1'); on.lift(v); }); hold(el.b_throw, v => { if (v) { on.sound('tap'); on.throw(); } }); hold(el.b_jump, v => { if (v) on.jump(); });
+    let ct = 0; hold(el.cancel, v => { clearTimeout(ct); if (v) ct = setTimeout(() => { el.cancel.classList.remove('down'); on.sound('close'); on.cancel(); }, 550); });
+    el.tapzone.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); if (S.mode === 'meter') { pop(el.meter, 'hit'); on.tap(); } else on.skip(); });
+    // the stick appears where the left thumb lands (call EGG.ui.stickAt from the canvas' own pointerdown, or press it directly)
+    let id = null, ox = 0, oy = 0; const st = el.stick, mv = e => { const R = st.clientWidth * .36; let a = e.clientX - ox, b = e.clientY - oy; const l = Math.hypot(a, b), k = l > R ? R / l : 1; a *= k; b *= k; el.knob.style.transform = `translate(${a}px,${b}px)`; on.stick(a / R, b / R); };
+    const end = e => { if (e.pointerId !== id) return; id = null; st.classList.remove('down'); el.knob.style.transform = ''; on.stick(0, 0); removeEventListener('pointermove', mv2); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); }, mv2 = e => { if (e.pointerId === id) mv(e); };
+    EGG.ui.stickAt = e => { if (id != null) return false; id = e.pointerId; ox = e.clientX; oy = e.clientY; st.style.left = ox + 'px'; st.style.top = oy + 'px'; st.classList.add('down'); addEventListener('pointermove', mv2); addEventListener('pointerup', end); addEventListener('pointercancel', end); on.stick(0, 0); return true; };
     doc.addEventListener('keydown', e => {
       if (!S.sheet) return; const k = e.key;
-      if (k === 'Escape') { e.preventDefault(); on.close(S.sheet); } else if (S.sheet === 'album' && (k === 'ArrowLeft' || k === 'ArrowRight')) { e.preventDefault(); turn(k === 'ArrowRight' ? 1 : -1); }
-      else if (S.sheet === 'places' && (k === 'ArrowUp' || k === 'ArrowDown')) { e.preventDefault(); const i = S.places.list.findIndex(p => p.sel) + (k === 'ArrowUp' ? 1 : -1); if (S.places.list[i]) on.place(i); }
-      else if (k === 'Tab') { const a = [...el.panel.querySelectorAll('button:not([disabled])')].filter(n => n.offsetParent); if (!a.length) return; const i = a.indexOf(doc.activeElement); if (e.shiftKey ? i <= 0 : i === a.length - 1) { e.preventDefault(); a[e.shiftKey ? a.length - 1 : 0].focus(); } }
+      if (k === 'Escape') { if (detail != null) act_.detail('off'); else on.close(S.sheet); } // never blocked: Playables wants Esc free
+      else if (S.sheet === 'index' && tab === 'pets' && (k === 'ArrowLeft' || k === 'ArrowRight')) { const p = page + (k === 'ArrowRight' ? 1 : -1); if (S.index[p]) act_.page(p); }
+      else if (k === 'Tab') { const a = [...(el.det.hidden ? el.panel : el.det).querySelectorAll('button:not([disabled])')].filter(n => n.offsetParent); if (!a.length) return; const i = a.indexOf(doc.activeElement); if (e.shiftKey ? i <= 0 : i === a.length - 1) { e.preventDefault(); a[e.shiftKey ? a.length - 1 : 0].focus(); } }
     });
   }
-  function turn(d) { const p = S.album.page + d; if (p >= 0 && p < S.album.pages.length) on.page(p); }
-  function render(p) { Object.assign(S, p); if (!root) return; drawHud(); drawSheet(); }
-  // the opening picture lives in next.html so it shows before anything has loaded; p = 0..1, then loading(false) lifts it away
-  function loading(p, msg) { const b = doc.getElementById('boot'); if (!b) return; if (p === false) { b.classList.add('off'); setTimeout(() => b.remove(), 500); return; } const i = b.querySelector('.bar i'); i.style.width = pct(p) * 100 + '%'; if (msg != null) text(b.querySelector('small'), msg); }
-  // where flying coins should land, in screen pixels
-  function target(k) { const n = k === 'strength' ? el.strbox : el.coinbox, r = n.firstElementChild.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+  function render(p) { if (p) Object.assign(S, p); if (!root) return; drawHud(); drawSheet(); if (S.labels && !same('lab', S.labels.map(o => [o.text, o.sub, o.color]))) el.labels.innerHTML = S.labels.map(o => `<div class="wl" style="--c:${o.color || '#fff'};--s:${o.size || 1}"><b class="t">${esc(o.text)}</b>${o.sub ? `<b class="t s">${esc(o.sub)}</b>` : ''}</div>`).join(''); (S.labels || []).forEach((o, i) => { const n = el.labels.children[i]; if (n) { n.style.transform = `translate(${o.x}px,${o.y}px) translate(-50%,-100%)`; n.hidden = !!o.off; } }); }
 
-  EGG.ui = { init, render, tick, say, pump, busy(v) { held = !!v; }, hush() { queue.length = 0; now = null; clearTimeout(timer); el.say.replaceChildren(); root.classList.remove('signed'); }, bump(k) { pop(k === 'strength' ? el.strbox : el.coinbox); }, target, loading, addPics, setPic, pic, fmt, isOpen: () => !!S.sheet || !!S.hatch, state: S, RARE };
+  // core view -> state. Panels are only built while they are open.
+  function fromView(v, o = {}) {
+    const LV = D().LEVELS || [], p = { cash: v.cash, strength: v.strength, rate: v.income, perLift: v.perLift, bar: v.bar, auto: !!(v.look && v.look.auto), petCount: v.petCount, petTotal: v.petTotal };
+    const s = v.show || {}; p.show = { lift: true, throw: s.throw, auto: s.auto && (v.shop.find(q => q.key === 'auto') || {}).level > 0, shop: s.shop, index: s.index, rebirth: s.rebirth, pets: s.pets, trails: s.trails, jump: true, gear: true };
+    const b = v.badge || {}; p.badge = { shop: b.shop, trails: b.trails, rebirth: b.rebirth ? true : 0, pets: b.slots ? true : 0, index: o.newPets || 0 };
+    p.two = (v.bag || []).slice(0, 2).map(q => ({ id: q.id, finish: q.finish, r: q.r })); const g = v.goal; p.goal = g ? { pic: g.pic, text: g.text, now: g.now != null ? g.now : g.have || 0, max: g.max != null ? g.max : (Array.isArray(g.need) ? g.need[1] : g.need) || 1, pay: v.goalPay || g.pay, clovers: g.clovers || 0, ready: !!(g.ready || v.goalReady) } : null;
+    p.multi = s.multi ? { n: (v.shop.find(q => q.key === 'triple') || {}).level ? 3 : 2, on: !v.look || v.look.multi !== false } : null; p.clover = v.clovers ? { n: v.clovers, on: !!o.cloverOn, luck: (D().CLOVER || {}).luck || 10 } : o.cloverOn ? { n: 0, on: true, luck: 10 } : null;
+    const k = o.sheet !== undefined ? o.sheet : S.sheet; if (k === 'shop') p.shop = v.shop.filter(q => q.at === 'upgrades').map(q => Object.assign({}, q, { where: LV[q.from] ? LV[q.from].name : '' })); if (k === 'trails') p.trails = v.trails.map(q => Object.assign({}, q)); if (k === 'pets') p.pets = { bag: v.bag, used: v.pen.used, slots: v.pen.slots, next: v.pen.open ? v.pen.next : null, canSlot: v.pen.next != null && v.cash >= v.pen.next, spares: v.spares };
+    if (k === 'index') { p.index = v.index; p.rebirthPets = v.rebirthPets; p.dragons = v.dragons; } if (k === 'rebirth') p.rebirth = v.rebirth; if (k === 'away') p.away = { cash: v.pile }; return p;
+  }
+  function loading(p, msg) { const b = doc.getElementById('boot'); if (!b) return; if (p === false) { b.classList.add('off'); setTimeout(() => b.remove(), 600); return; } const i = b.querySelector('.lbar i'); if (i) i.style.transform = `scaleX(${clamp(p)})`; if (msg != null) text(b.querySelector('small'), msg); }
+  function target(k) { const n = (k === 'strength' ? el.strbox : el.cashbox).firstElementChild.getBoundingClientRect(); return { x: n.left + n.width / 2, y: n.top + n.height / 2 }; }
+
+  EGG.ui = { init, render, fromView, tick, slam, title, dragon, say, pump, studio, loading, target, waiting: () => waiting.length + (cam && cam.busy || 0), addPics, setPic, pic, fmt, cash, oneIn, x, slamClear() { clearTimeout(slamT); el.slam.replaceChildren(); }, layer: k => el['l_' + k], bump: k => pop(k === 'strength' ? el.strbox : el.cashbox), hush() { queue.length = 0; now = null; clearTimeout(timer); el.say.replaceChildren(); }, isOpen: () => !!S.sheet, go(t, p) { tab = t; if (p != null) page = p; }, finChip, sizeChip, petPic, state: S, RC, SHEETS };
 })();

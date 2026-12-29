@@ -3,8 +3,8 @@
 
    MOVING     h.group (position = feet, rotation.y = facing, model faces +Z)
               h.move(speed, { air: 0|1|-1, land: bool })   every frame: picks idle / run / jump / fall / land. Run phase follows real distance.
-              h.carry(true|false)        locomotion uses carry / carryrun (something is held overhead)
-              h.ready(true|false)        standing still means bent over the bar that lies on the ground, ready to lift. play() ends it, so call it again after each lift
+              h.carry(true|false)        locomotion uses carry / carryrun (the bar hangs at the thighs, palms up)
+              h.ready(true|false)        standing still means upright with the bar hanging at the thighs, ready to curl. play() ends it, so call it again after each lift
    ACTIONS    h.play(name, { dur, loop, fade, hold, from, cues: { 530: fn }, done }) -> handle { stop(fade), time, on }
                                          dur in ms (default = the clip's own length). cues fire on the clip's own clock, so a freeze delays them too.
                                          hold: stay on the last frame until stop(). Missing clips fall back through ALT.
@@ -13,16 +13,16 @@
    FACE       h.face(name | 0..7, ms)    neutral blink strain cheer focus wow happy dizzy; ms = then back to h.mood. Blinks by itself
    LOOK       h.lookAt(Vector3 | Object3D | null)   head turns up to 50 / 20 degrees, on a spring
    HANDS      h.attach(obj, slot)        slot 'bar' (default), 'back', 'headTop'. obj keeps its own world size. Returns detach()
-   STYLE      h.arms(0..4)               arm thickness, up to 1.35.  h.look({ skin: '#ffc496', hair: '#8a4326' })  repaints this hero.  h.helmet(n) rebirth helmet variant
+   STYLE      h.arms(0..4)               five growth steps for arms, shoulders and chest.  h.look({ skin: '#ffc496', hair: '#8a4326' })  repaints this hero.  h.helmet(n) rebirth helmet variant
    update(dt)                            call every frame, before stage.update
    EGG.hero.Spring(bones, opts)          the scarf's spring chain; pets may reuse it for ears and tails */
 (function () {
   const EGG = window.EGG = window.EGG || {}, T = window.THREE, V3 = T.Vector3, Q = T.Quaternion, D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const FACES = ['neutral', 'blink', 'strain', 'cheer', 'focus', 'wow', 'happy', 'dizzy'];
-  const DUR = { idle: 2600, run: 420, jump: 260, fall: 500, land: 250, lift: 820, pump: 200, mega: 1500, bounce: 1250, throw: 730, watch: 1400, knockback: 520, leanin: 500, flinch: 220, cheer: 700, carry: 2600, carryrun: 460, flex: 900, wipe: 1000 };
-  const LOOP = { idle: 1, run: 1, fall: 1, bounce: 1, watch: 1, leanin: 0, carry: 1, carryrun: 1, cheer: 1 };
-  const ALT = { pump: ['lift'], mega: ['lift'], jump: ['idle'], fall: ['jump', 'idle'], land: ['idle'], bounce: ['jump', 'idle'], watch: ['idle'], knockback: ['land', 'idle'], leanin: ['idle'], flinch: ['idle'], cheer: ['flex', 'idle'], carry: ['idle'], carryrun: ['run'], flex: ['cheer', 'idle'], wipe: ['idle'], run: ['idle'], throw: ['lift'] };
-  const CUE = { lift: { drive: 90, lock: 300, slam: 530 }, pump: { rack: 80, lock: 180 }, mega: { drive: 420, catch: 490, stand: 900, slam: 1190 }, throw: { whip: 250, release: 400 } };
+  const DUR = { idle: 2600, run: 420, jump: 260, fall: 500, land: 250, lift: 700, pump: 360, mega: 1400, bounce: 1250, throw: 900, watch: 1400, knockback: 520, leanin: 500, flinch: 220, cheer: 700, carry: 2600, carryrun: 460, flex: 900, wipe: 1000, hold: 1600 };
+  const LOOP = { idle: 1, run: 1, fall: 1, bounce: 1, watch: 1, leanin: 0, carry: 1, carryrun: 1, cheer: 1, hold: 1 };
+  const ALT = { pump: ['lift'], mega: ['lift'], jump: ['idle'], fall: ['jump', 'idle'], land: ['idle'], bounce: ['jump', 'idle'], watch: ['idle'], knockback: ['land', 'idle'], leanin: ['idle'], flinch: ['idle'], cheer: ['flex', 'idle'], carry: ['idle'], carryrun: ['run'], flex: ['cheer', 'idle'], wipe: ['idle'], hold: ['carry', 'idle'], run: ['idle'], throw: ['lift'] };
+  const CUE = { lift: { drive: 90, lock: 330, slam: 580 }, pump: { drive: 60, lock: 150, slam: 310 }, mega: { drive: 260, lock: 700, flex: 870, slam: 1320 }, throw: { whip: 270, release: 450 } };   // curls: lock = the hit at the top, slam = the bar is caught at the thighs
   const MOODS = { lift: 'strain', pump: 'strain', mega: 'strain', throw: 'focus', bounce: 'focus', watch: 'wow', knockback: 'dizzy', flinch: 'wow', cheer: 'cheer', carry: 'happy', carryrun: 'happy', flex: 'happy', fall: 'wow' };
   const RUN_STRIDE = 6.72;                                                                              // world units per full run cycle (420 ms at speed 16)
 
@@ -46,6 +46,8 @@
     const find = (...n) => { for (const k of n) { const b = bones[k.toLowerCase()]; if (b) return b; } return null; };
     if (H) {
       H.root.scale.setScalar(H.scale); group.add(H.root); H.root.traverse(q => { if (q.name) bones[q.name.replace(/[._]/g, '').toLowerCase()] = q; }); mixer = new T.AnimationMixer(H.root);
+      // the mixer re-reads a bone's rest value whenever a clip starts; this silent clip holds on to the biceps from the first moment, so arm growth can never leak into it
+      const hold = mixer.clipAction(new T.AnimationClip('armRest', 1, ['bicepL', 'bicepR'].filter(n => bones[n.toLowerCase()]).map(n => new T.VectorKeyframeTrack(n + '.scale', [0], [1, 1, 1])))); hold.setEffectiveWeight(0); hold.play();
       for (const c of H.clips) { const n = c.name.toLowerCase().replace(/^.*\|/, ''); acts[n] = mixer.clipAction(c); acts[n].enabled = true; }
     }
     h.height = H ? H.height : 5.2; h.scale = H ? H.scale : 1; h.bones = bones; h.mixer = mixer; h.clips = Object.keys(acts);
@@ -58,7 +60,7 @@
     h.carry = v => { carrying = v; }; h.ready = v => { if (readying === !!v) return; readying = !!v; if (!acts.ready) { if (readying) { h.pose('lift', 0); posed.soft = true; posed.w = 0; } else if (posed && posed.soft) h.pose(null); } };   // without a ready clip: the first frame of lift
     h.play = (name, p) => {
       p = p || {}; const a = get(name), same = posed && posed.a === a; if (posed) h.pose(null); if (act) act.stop(p.fade === undefined ? 60 : p.fade); const loop = p.loop === undefined ? !!LOOP[name] : p.loop, dur = (p.dur || (acts[name] ? clipSec(acts[name]) * 1000 : DUR[name]) || 600) / 1000;
-      const n = { name, a, t: 0, dur, loop, w: a ? 0 : 1, fade: Math.max(.001, (same ? 0 : p.fade === undefined ? 70 : p.fade) / 1000), cues: Object.entries(p.cues || {}).map(([k, f]) => [+k / 1000, f]).sort((x, y) => x[0] - y[0]), ci: 0, hold: !!p.hold, done: p.done, live: true, out: 0,
+      const n = { name, a, t: 0, dur, loop, w: a ? 0 : 1, fade: Math.max(.001, (same ? 0 : p.fade === undefined ? 70 : p.fade) / 1000), cues: Object.entries(Object.assign(name === 'mega' && !p.quiet ? { 780: () => h.face('cheer', 620) } : {}, p.cues)).map(([k, f]) => [+k / 1000, f]).sort((x, y) => x[0] - y[0]), ci: 0, hold: !!p.hold, done: p.done, live: true, out: 0,
         stop(f) { if (!n.live) return; n.live = false; n.out = Math.max(.001, (f === undefined ? 120 : f) / 1000); if (act === n) act = null; if (!olds.includes(n)) olds.push(n); }, get time() { return n.t * 1000; } };
       if (a) { a.reset(); a.setLoop(T.LoopRepeat, Infinity); a.timeScale = 0; a.setEffectiveWeight(0); a.play(); a.time = (p.from || 0) * clipSec(a); } n.t = (p.from || 0) * dur; act = n; h.busy = true; readying = false; if (!p.quiet && MOODS[name]) h.face(MOODS[name], loop || p.hold ? 0 : p.dur || DUR[name]); return n;
     };
@@ -105,11 +107,14 @@
     h.socket = s => find(...(SLOT[String(s || 'bar').toLowerCase()] || [s])) || group;
     h.attach = (obj, slot) => { const b = h.socket(slot); if (!obj.userData.ws) obj.userData.ws = obj.scale.clone(); b.updateWorldMatrix(true, false); const s = new V3().setFromMatrixScale(b.matrixWorld), g = new V3().setFromMatrixScale(group.matrixWorld); obj.scale.copy(obj.userData.ws).multiplyScalar(g.x / s.x); obj.position.set(0, 0, 0); obj.quaternion.identity(); b.add(obj); return () => { if (obj.parent === b) { (EGG.stage.hub).attach(obj); obj.scale.copy(obj.userData.ws); } }; };
 
+    /* the egg for the throw: held in front of the belly by both hands (clip hold), later thrown from the same spot */
+    h.holdEgg = (obj, o) => { o = o || {}; const p = new T.Group(); p.name = 'eggHold'; p.add(obj); group.add(p); p.position.set(0, o.y === undefined ? 1.7 : o.y, o.z === undefined ? 1.25 : o.z); if (o.scale) obj.scale.setScalar(o.scale); h.egg = p; return () => { if (p.parent === group) { EGG.stage.hub.attach(p); } if (h.egg === p) h.egg = null; return p; }; };
+
     /* --- style --- */
-    // bicep and fore bones only carry the sleeve and forearm, so they can grow without touching the hands
-    const armB = ['bicepl', 'bicepr', 'forel', 'forer'].map(k => find(k)).filter(Boolean); let armK = 1, armTo = 1;
-    h.arms = n => { h.armStage = clamp(n | 0, 0, 4); armTo = [1, 1.08, 1.17, 1.26, 1.35][h.armStage]; };
-    function stepArms(dt) { armK += (armTo - armK) * (1 - Math.exp(-dt * 6)); if (Math.abs(armK - 1) < .002) return; armB.forEach(b => { if (!saved.has(b)) saved.set(b, null); b.userData.s0 = b.userData.s0 || b.scale.clone(); b.scale.set(b.userData.s0.x * armK, b.userData.s0.y, b.userData.s0.z * armK); }); }
+    // growth is added on top of the clip's own biceps swell, so a curl still pumps. Columns: upper arm, forearm, chest and shoulders, hands
+    const GROW = [[0, 0, 0, 0], [.20, .14, .05, .02], [.42, .30, .11, .05], [.66, .47, .17, .08], [.92, .66, .24, .12]], armB = Object.entries({ bicepl: 0, bicepr: 0, forel: 1, forer: 1, bulk: 2, handl: 3, handr: 3 }).map(([k, i]) => [find(k), i]).filter(q => q[0]), armK = [0, 0, 0, 0]; let armTo = GROW[0];
+    h.arms = n => { h.armStage = clamp(n | 0, 0, 4); armTo = GROW[h.armStage]; };
+    function stepArms(dt) { armTo.forEach((v, i) => { armK[i] += (v - armK[i]) * (1 - Math.exp(-dt * 6)); }); if (armK[0] < .002) return; armB.forEach(([b, i]) => { if (!saved.has(b)) saved.set(b, null); const s = (b.userData.s0 = b.userData.s0 || new V3()).copy(b.scale), g = armK[i]; b.scale.set(s.x + g, i === 3 ? s.y + g : s.y, s.z + g); }); }
     h.look = v => EGG.assets.recolour(H, v);
     // the art may ship several helmets (helmet0, helmet1…); one ring of the wardrobe is visible at a time
     const helmets = Object.keys(bones).filter(k => /^helmet\d$/.test(k)).map(k => [+k.slice(6), bones[k]]).sort((a, b) => a[0] - b[0]);

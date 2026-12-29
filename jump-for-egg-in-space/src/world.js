@@ -1,169 +1,215 @@
-/* world.js - puts the farm together from the loaded art and answers "where is what".  window.EGG.world
+/* world.js - puts the park together from the loaded art and answers "where is what".  window.EGG.world
    A model that is not in assets/ is simply absent (its collider and station still exist, so the game keeps working).
 
-   AT                         position table: [x, z, turn in degrees, radius]. Change the layout here (and PATHS / PADS in stage.js).
-                              Two changes from the first plan, made by looking: the mast stands left of the gate, so it no longer hides the bus and balances the silo;
-                              bar stand, cart and bus moved 2 units outwards, so nothing overlaps from the start view
-   build()                    after assets.load(). Merges everything static (one draw per atlas and sector), bakes ground shade
-   update(dt, heroPos)        windmills, dish, hens, flag, springs, chalk arrows
-   stations                   id -> { id, x, z, ry, r, floor, stand:{x,z,ry}, top:Vector3, obj }  ids: mat barstand nest mast shop trail gate pen slots silo
-                              `stand` = where the hero should stand and look, `cam` = good camera yaw while there (stage.shot({ base: 'shop', yaw: s.cam })), `top` = where a floating label belongs, `r` = trigger radius
+   AT                         position table: [x, z, turn in degrees]. Change the layout here
+   build()                    after assets.load(). Merges everything static (one draw per atlas and side), places the colossal pets, writes the signs, bakes ground shade
+   update(dt, heroPos)        rings, guide arrows, portal, colossal pets, signs
+   setLive({ income, slots, slotCost, cash, nextBar, gain, price, best, portal })   live text. Any subset; numbers are formatted here (EGG.core.fmt), strings are shown as they are
+        income    cash per second            -> "$9/s" on the gate
+        slots     pen slots now              -> "7 > 8" on the slot board;  slotCost: its price, null = no more slots
+        cash      what the player has        -> prices turn green (enough) or red (not yet)
+        nextBar   index of the weight on sale (0-based), -1 or null = none left -> name and "+N per lift" over the ring, the weight itself, the price over the pad
+        gain, price   override what EGG.data.BARS[nextBar] says
+        best      best height (text or metres) -> record sign.   portal: 0 closed (dark, no label) … 1 open
+   stations                   id -> { id, x, z, ry, r, cam, stand:{x,z,ry}, top:Vector3, obj }
+        ids: trail (Trail Shop)  shop (Upgrades)  slots  ring (next weight)  pad (buy it)  gate  pen  portal  record  start
+        x, z = where to walk to trigger it, r = trigger radius, stand = where the hero stands and looks, cam = good camera yaw (stage.shot({ base: 'shop', yaw: s.cam })), top = where a floating label belongs
    near(x, z)                 the station whose trigger the point is in, or null
-   floorAt(x, z)              height to stand on (lift mat, nest bowl, slab…), 0 on grass
-   tallAt(x, z)               height of what stands there (camera uses it)
+   floorAt(x, z)              height to stand on (the pad), 0 on grass.   tallAt(x, z)  height of what stands there (camera uses it)
    colliders                  [{ t:'c', x, z, r, h } | { t:'b', x, z, hx, hz, ry, h }]
    collide(pos, r)            pushes a Vector3 out of colliders and keeps it inside the wall. Returns true if it touched something
    addCollider(c) -> remove()
-   PEN                        { x0, x1, z0, z1, pond:{x,z,r}, rock:{x,z,y}, coop:{x,z} }  walkable pet area
-   setNest(k)                 -1 stretched … 0 rest … 1 fully pressed. Returns the bowl height; floorAt(nest) follows it
-   setRecord(k, instant)      flag height on the mast, 0..1
-   setPortholes(n | [bool…])  how many places are reached: that many portholes light up
-   openGate(k)                0 closed … 1 open
-   setGoal({x,z} | null, from) chalk arrows on the grass from the hero to the goal
-   hens                       [{ obj, x, z }] living hens; hop(i) makes one jump (reaction to a mega lift: world.startle()) */
+   PEN                        { x0, x1, z0, z1 }  walkable pet area
+   throwSpot(pos)             -> { x, z, yaw }  where the throw is filmed from there: hero turns to rotation.y = yaw, the camera looks from yaw, colossal pets behind (stage.meter uses it)
+   setGoal({x, z, r, y, arrow} | null)   white arrows on the grass from the hero to the goal, and a bouncing arrow over it (arrow: false = without)
+   ring(opts) -> R            a ring painted on the grass: { x, z, r, color, dashes, width, fill, glow, spin }; R.k 0..1 strength, R.remove()
+   COLOSSI, colossi           the three giants behind the pen: change species, finish and place in COLOSSI */
 (function () {
-  const EGG = window.EGG = window.EGG || {}, T = window.THREE, D = Math.PI / 180, V3 = T.Vector3, W = {};
-  const AT = W.AT = { start: [0, 9, 0, 1], mat: [-7, 0, 0, 3.6], barstand: [-15.5, -4.5, 24, 2.8], nest: [7, -7, 0, 3.4], mast: [-7.4, -19.2, 14, 1.1], shop: [-14, -15.5, 35, 3.6], trail: [15, -17, -40, 3.8], gate: [0, -21, 0, 2.6], slots: [5, -18.5, -8, 1.8], silo: [8, -49, -8, 5], pond: [-8, -34, 0, 4.2], rock: [6, -36, 0, 2.6], coop: [11, -29, -35, 2.6] };
-  const PEN = W.PEN = { x0: -16, x1: 16, z0: -41, z1: -21, pond: { x: -8, z: -34, r: 4.2 }, rock: { x: 6, z: -36, y: 2.2 }, coop: { x: 11, z: -29 } };
-  const NAME = { // our id -> accepted model names, first hit wins
-    mat: ['liftmat', 'lift_mat', 'mat'], barstand: ['barstand', 'bar_stand'], nest: ['nest'], mast: ['mast'], shop: ['feedcart', 'shop'], trail: ['bus', 'eggbus'], gate: ['gate'], slots: ['slotsign', 'slot_sign'], silo: ['silo'], pond: ['pondrim', 'pond'], rock: ['champrock', 'champ_rock', 'rock'], coop: ['coop'],
-    wall: ['wall_plain'], wall2: ['wall_plain_b', 'wall_plain'], post: ['fence_post'], slab: ['slab'], mural: ['wall_mural'], door: ['wall_door'], fence: ['fence_a', 'fence'], fence2: ['fence_b', 'fence2', 'fence_a'], fence3: ['fence_c', 'fence3', 'fence_b', 'fence_a'], tree: ['tree_a', 'tree'], tree2: ['tree_b', 'tree2', 'tree_a'], bush: ['bush'], hen: ['hen'],
-    churn: ['churn', 'milk_churn'], tyre: ['tyre', 'tire'], crate: ['crate_eggs', 'crate', 'egg_crate', 'eggcrate'], barrow: ['barrow', 'wheelbarrow'], hay: ['hay', 'haybale', 'hay_bale'], drum: ['drum', 'oildrum', 'oil_drum'],
-    silos: ['sky_silos', 'twinsilos', 'twin_silos', 'skyline_silos'], tower: ['sky_tower', 'watertower', 'water_tower', 'skyline_tower'], mill: ['sky_mill', 'windmill', 'skyline_windmill'], barn: ['sky_barn', 'domebarn', 'domed_barn', 'dome_barn', 'skyline_barn', 'skyline_dome'], dish: ['sky_dish', 'dish', 'radio_dish', 'radiodish', 'skyline_dish'] };
-  const A = () => EGG.assets, S = () => EGG.stage, find = k => A().first(NAME[k] || k);
-  const colliders = W.colliders = [], stations = W.stations = {}, movers = [], placed = [], hens = W.hens = []; let root, penned = [], nest = { k: 0, v: 0, y: 0 }, flag = null, gate = null, ports = null, arrows = null, clock = 0;
-  const az = (deg, r) => [Math.sin(deg * D) * r, -Math.cos(deg * D) * r];
+  const EGG = window.EGG = window.EGG || {}, T = window.THREE, D = Math.PI / 180, V3 = T.Vector3, W = {}, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const AT = W.AT = { start: [0, 10, 180], gate: [0, -8, 0], trail: [-13.4, -2.6, 16], shop: [29.5, -1, -54], slots: [8.6, -7.2, -6], ring: [14.6, -1.2, 0], pad: [13.6, 7, 0], portal: [29, -29, -36], record: [0, -48.4, 0] };
+  W.WALL_H = 17.5;                                                                    // about 1.4 times the gate, as in the reference picture
+  const PEN = W.PEN = { x0: -19, x1: 19, z0: -36, z1: -8 }, RING_R = 4.7;
+  const COLOSSI = W.COLOSSI = [
+    { x: -34, z: -13, turn: 46, h: 29, look: 'crystal', facet: 5, make: { body: 'drake', colors: ['#2EB8FF', '#BFF3FF', '#0F7BE8'], eye: 'fierce', mouth: 'fang', iris: '#37E4FF', parts: ['antler'], partColors: ['#9FEFFF', '#FFFFFF', '#2FA8F5'] } },
+    { x: -34, z: -38, turn: 36, h: 37, look: 'gold', facet: 4.5, make: { body: 'hopper', colors: ['#FFC21F', '#FFF0A8', '#F08A00'], eye: 'fierce', mouth: 'smirk', iris: '#ff5a1e', parts: ['crown', 'collar'], partColors: [['#FFE27A', '#E23A4E', '#FFB300'], ['#E23A4E', '#FFE27A', '#FFB300']] } },
+    { x: -20, z: -41, turn: 20, h: 28, look: 'flame', facet: 5, make: { body: 'owl', colors: ['#FF5A1E', '#FFD23A', '#C8102E'], eye: 'fierce', mouth: 'none', iris: '#ffe14a', parts: ['featherwing', 'antler'], partColors: ['#FF7A1E', '#FFE24A', '#E8201E'] } }];
+  const BAR_TINT = [['#FFB26B', '#F07A1E'], ['#E9E6F5', '#A9A6CC'], ['#FF8A5C', '#E8452E'], ['#C9D2E6', '#7C89AC'], ['#FFE86B', '#FFB300'], ['#8FF4FF', '#22B8F2'], ['#FFB03A', '#FF4A1E'], ['#FFF06B', '#FFC400'], ['#F1F3FF', '#A9B4E8'], ['#8CF0B0', '#2AB5F0'], ['#FFF6A0', '#FFC21F'], ['#D9A6FF', '#8B3DFF']];
+  const BAR_NAME = ['Timber', 'Boulder', 'Iron', 'Monster Tyre', 'Gold', 'Crystal', 'Magma', 'Thunder', 'Moon', 'Planet', 'Star', 'Black Hole'];
+  const A = () => EGG.assets, S = () => EGG.stage, find = k => A().first(k);
+  const colliders = W.colliders = [], stations = W.stations = {}, placed = []; let root, clock = 0;
+  const fmt = n => typeof n === 'string' ? n : EGG.core && EGG.core.fmt ? EGG.core.fmt(n) : n < 1000 ? String(Math.floor(n)) : (n / Math.pow(1000, Math.floor(Math.log10(n) / 3))).toPrecision(3).replace(/\.?0+$/, '') + ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi'][Math.floor(Math.log10(n) / 3)];
 
-  /* place one model. Static parts are collected for merging; `__` parts stay separate objects when `live` is set */
+  /* place one model. Static parts are collected for merging; `__` parts and `solo` props stay separate objects */
   function put(key, x, z, turn, scale, o) {
-    o = o || {}; const n = find(key); if (!n) return null; const g = A().prop(n); g.position.set(x, o.y || 0, z); g.rotation.set(o.tilt || 0, (turn || 0) * D, o.roll || 0); if (scale) typeof scale === 'number' ? g.scale.setScalar(scale) : g.scale.set(...scale); g.updateMatrixWorld(true);
-    const e = { key, g, set: g.userData.set, sector: o.sector || 0, tint: o.tint || null, live: o.live || null, shade: o.shade !== false }; placed.push(e); return e;
+    o = o || {}; const n = find(key); if (!n) return null; const g = A().prop(n); g.position.set(x, o.y || 0, z); g.rotation.set(0, (turn || 0) * D, 0); if (scale) typeof scale === 'number' ? g.scale.setScalar(scale) : g.scale.set(...scale); g.updateMatrixWorld(true);
+    const e = { key, g, set: g.userData.set, sector: o.sector || 0, tint: o.tint || null, live: o.live || null, solo: !!o.solo, shade: o.shade !== false, x, z, turn: (turn || 0) * D }; placed.push(e); return e;
   }
-  const box = e => new T.Box3().setFromObject(e.g);
+  const box = e => new T.Box3().setFromObject(e.g), dims = {};
+  const size = n => dims[n] || (dims[n] = (() => { const k = find(n); if (!k) return null; const b = new T.Box3().setFromObject(A().prop(k)); return { w: b.max.x - b.min.x, h: b.max.y, d: b.max.z - b.min.z, b }; })());
+  const out = (x, z, ry, f, side) => ({ x: x + Math.sin(ry) * f + Math.cos(ry) * (side || 0), z: z + Math.cos(ry) * f - Math.sin(ry) * (side || 0) });
 
-  const SIDE = { shop: 'left', barstand: 'left', trail: 'right', slots: 'pen', coop: 'pen', rock: 'pen', pond: 'pen', mast: 'mast', silo: 'silo' };   // merged apart, so a close-up skips what is off screen
-  function station(id, extra) {
-    const [x, z, t, r] = AT[id], ry = t * D, e = extra && extra.obj !== undefined ? extra.obj : put(id, x, z, t, 0, Object.assign({ sector: SIDE[id] || 0 }, extra)); const b = e ? box(e) : null, h = b ? b.max.y : 3, f = extra && extra.front || 0;
-    return stations[id] = { id, x, z, ry, r, floor: 0, obj: e && e.g, e, top: new V3(x, h + .8, z), stand: { x: x + Math.sin(ry) * f, z: z + Math.cos(ry) * f, ry: ry + Math.PI } };
+  function station(id, o) {
+    const [x, z, t] = AT[id], ry = t * D, e = o.e, top = e ? box(e).max.y : o.h || 5, f = o.front || 0, p = out(x, z, ry, f);
+    return stations[id] = { id, x: p.x, z: p.z, ry, r: o.r, obj: e ? e.g : null, e, top: new V3(x, top + .9, z), stand: { x: p.x, z: p.z, ry: ry + Math.PI }, cam: ry + (o.cam || 0) };
   }
-  /* height of a surface: straight ray from above, `within` picks the highest hit below that height */
-  const ray = new T.Raycaster(); function surface(e, x, z, below) { if (!e) return 0; ray.set(new V3(x, 60, z), new V3(0, -1, 0)); const h = ray.intersectObject(e.g, true).filter(q => q.point.y < (below || 99)); return h.length ? h[0].point.y : 0; }
 
   function build() {
     root = W.root = new T.Group(); root.name = 'world'; S().hub.add(root);
-    // ---- stations
-    station('mat', { live: /__/ }); stations.mat.floor = surface(stations.mat.e, AT.mat[0], AT.mat[1], 1.2); stations.mat.stand = { x: AT.mat[0], z: AT.mat[1], ry: 0 };
-    station('barstand', { front: 3 }); station('nest', { live: /__/ }); stations.nest.stand = { x: AT.nest[0], z: AT.nest[1], ry: 0 }; stations.nest.rest = stations.nest.floor = surface(stations.nest.e, AT.nest[0], AT.nest[1], 4);
-    station('mast', { live: /__flag/ }); station('shop', { front: 4.2, live: /__/ }); station('trail', { front: 4.4, live: /__/ }); station('gate', { live: /__/ }); station('slots', { front: 1.9 }); station('silo', { live: /__/ }); station('pond'); station('rock'); station('coop', { live: /__/ });
-    stations.pen = { id: 'pen', x: 0, z: -31, ry: 0, r: 9, floor: 0, top: new V3(0, 6, -31), stand: { x: 0, z: -24, ry: Math.PI } }; stations.shop.r = 3; stations.trail.r = 3; const rk = surface(stations.rock.e, AT.rock[0], AT.rock[1]); if (rk) PEN.rock.y = rk;
-    // the thing you walk up to is the counter, not the middle of the cart
-    for (const id of ['shop', 'trail', 'barstand', 'slots']) { const s = stations[id]; s.tx = s.stand.x; s.tz = s.stand.z; }
-    // clear camera angles for menus: none of them looks through the mirror or the nest
-    stations.shop.cam = stations.shop.ry + .5; stations.trail.cam = stations.trail.ry + .95; stations.barstand.cam = stations.barstand.ry + .2; stations.slots.cam = .2;
-    ring(); pen(); dressing(); skyline(); henhouse(); solid(); for (const k in stations) { const q = stations[k].stand; if (q && k !== 'mat' && k !== 'nest') { const v = new V3(q.x, 0, q.z); for (let i = 0; i < 4 && collide(v, .95); i++); q.x = v.x; q.z = v.z; } } merge(); arrowMesh(); S().bakeGround(shadeList()); return W;
+    ringMesh(); arrowMesh(); wall(); city(); pen(); stalls(); trees(); solid(); merge(); giants(); signs(); shade(); W.setLive({}); return W;
   }
 
-  /* 5-unit barn wall around the farm: plain bays, one mural, one half-open door */
-  function ring() {
-    const n = find('wall'); if (!n) return; const g = A().prop(n), b = new T.Box3().setFromObject(g), w = b.max.x - b.min.x, R = S().RADIUS, N = Math.max(12, Math.round(2 * Math.PI * R / (w * 1.2))), k = 2 * R * Math.tan(Math.PI / N) / w * 1.004;
-    const special = {}; const at = (deg, key) => { special[((Math.round(deg / 360 * N) % N) + N) % N] = key; }; if (find('mural')) at(-24, 'mural'); if (find('door')) at(33, 'door'); if (find('mural')) at(180, 'mural');
-    for (let i = 0; i < N; i++) { const a = i / N * 360, [x, z] = az(a, R); put(special[i] || (i % 2 ? 'wall' : 'wall2'), x, z, -a, [k, 1 + ((i * 7) % 5 - 2) * .006, 1], { sector: 1 + Math.floor(((a + 30) % 360) / 60) }); }
+  /* ---- square wall, 46 from the middle: bays, corners, swags of lights */
+  function wall() {
+    const H = S().HALF_PARK, w = size('wall'); if (!w) return; const n = Math.max(3, Math.round(2 * H / (w.w * W.WALL_H / w.h))), k = 2 * H / (n * w.w), up = k; W.wallH = w.h * up;   // scaled as a whole, so bricks and studs grow with it
+    const L = size('lights');
+    for (let s = 0; s < 4; s++) { const a = [0, -90, 180, 90][s], c = Math.cos(a * D), q = Math.sin(a * D); // s: 0 behind the pen, 1 right, 2 behind the start, 3 left
+      const pos = (u, v) => { const x = u, z = -v; return [x * c + z * q, -x * q + z * c]; };
+      for (let i = 0; i < n; i++) { const [x, z] = pos(-H + (i + .5) * 2 * H / n, H); put('wall', x, z, a, k, { sector: 1 + s, shade: false }); if (L) { const m = Math.max(1, Math.round(2 * H / n / (L.w * k))); for (let j = 0; j < m; j++) { const [lx, lz] = pos(-H + (i + (j + .5) / m) * 2 * H / n, H); put('lights', lx, lz, a, [2 * H / n / m / L.w, k, k], { sector: 1 + s, shade: false, y: W.lightsY === undefined ? 0 : W.lightsY }); } } }
+      if (find('wall_corner')) { const [x, z] = pos(H, H); put('wall_corner', x, z, a, k, { sector: 1 + s, shade: false }); } }
   }
-  /* pen fence: three different pieces, never the same twice in a row, each a little crooked */
+  /* ---- the city: huge towers all round, close behind the wall. [name, along the side, out from the wall, turn, scale] */
+  const CITY = W.CITY = {
+    0: [['tower_glass_b', -58, 26, 8, 1.05], ['tower_glass_a', -33, 20, 0, 1], ['block_stone', 6, 15, 0, 1], ['tower_glass_c', -11, 34, -4, 1.12], ['tower_lattice', 34, 24, -8, 1.05], ['tower_glass_b', 60, 30, -14, 1.1], ['block_brick', -78, 16, 0, 1], ['crane', 46, 52, 20, 1.1]],
+    1: [['billboard', 5, 5, -4, 1.9], ['block_brick', -34, 15, 0, 1], ['tower_glass_c', -10, 26, 6, 1.1], ['tower_lattice', 18, 28, 0, 1.1], ['block_step', 40, 18, 0, 1], ['tower_glass_a', 62, 34, -6, 1.1], ['tower_glass_b', -54, 38, 0, 1.15]],
+    2: [['block_stone', -26, 15, 0, 1], ['tower_glass_a', 0, 28, 4, 1.15], ['tower_glass_b', 28, 22, 0, 1.05], ['block_step', -52, 18, 0, 1], ['tower_lattice', 52, 30, 0, 1.05]],
+    3: [['block_step', 30, 16, 0, 1], ['tower_glass_b', 6, 26, -6, 1.1], ['tower_glass_a', -22, 30, 6, 1.1], ['block_brick', -46, 16, 0, 1], ['tower_glass_c', 54, 34, 0, 1.15], ['tower_lattice', -68, 40, 0, 1.05]] };
+  function city() {
+    const H = S().HALF_PARK; for (let s = 0; s < 4; s++) { const a = [0, -90, 180, 90][s], c = Math.cos(a * D), q = Math.sin(a * D); for (const [n, u, v, t, k] of CITY[s]) { const X = u, Z = -(H + v), x = X * c + Z * q, z = -X * q + Z * c; put(n, x, z, a + t, k, { sector: 'c' + ((Math.atan2(x, -z) / (Math.PI / 6) + 12.5 | 0) % 12), shade: false }); } }   // twelve slices, so that only the towers in view are drawn
+  }
+  /* ---- pen: rails and posts, gate in the middle of the front */
   function pen() {
-    if (!find('fence')) return; const w = k => { const q = find(k), b = new T.Box3().setFromObject(A().prop(q)); return b.max.x - b.min.x; }, L = ['fence', 'fence2', 'fence', 'fence3']; let i = 0;
-    const run = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0), ww = w('fence') * 1.3, n = Math.max(1, Math.round(len / ww)), k = len / n / ww * 1.34, a = Math.atan2(-(z1 - z0), x1 - x0) / D; for (let j = 0; j < n; j++) { const t = (j + .5) / n; put(L[i % 4], x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, a + ((i * 37) % 7 - 3) * .5, [k, 1 + ((i * 13) % 5 - 2) * .02, 1], { roll: ((i * 17) % 5 - 2) * .008 }); i++; } };
-    const gx = stations.gate.e ? Math.min(5, (box(stations.gate.e).max.x - box(stations.gate.e).min.x) / 2 - .25) : 3.4; W.gateHalf = gx;
-    run(PEN.x0, PEN.z1, -gx, PEN.z1); run(gx, PEN.z1, PEN.x1, PEN.z1); run(PEN.x1, PEN.z1, PEN.x1, PEN.z0); run(PEN.x1, PEN.z0, PEN.x0, PEN.z0); run(PEN.x0, PEN.z0, PEN.x0, PEN.z1);
+    const g = put('gate', AT.gate[0], AT.gate[1], AT.gate[2], 0, { sector: 0 }); station('gate', { e: g, r: 3, h: 10 }); const b = g ? box(g) : null; W.gateHalf = b ? Math.min(6, (b.max.x - b.min.x) / 2) : 4.8;
+    stations.pen = { id: 'pen', x: 0, z: -22, ry: 0, r: 8, obj: null, top: new V3(0, 6, -22), stand: { x: 0, z: -14, ry: Math.PI }, cam: 0 };
+    const f = size('fence'); if (!f) return; const p = size('fence_post');
+    const run = (x0, z0, x1, z1, sec) => { const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / f.w)), k = len / n / f.w, a = Math.atan2(-(z1 - z0), x1 - x0) / D; for (let j = 0; j < n; j++) { const t = (j + .5) / n; put('fence', x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, a, [k, 1, 1], { sector: sec }); } if (p) for (let j = 0; j <= n; j++) { const x = x0 + (x1 - x0) * j / n, z = z0 + (z1 - z0) * j / n; if (Math.abs(x) < W.gateHalf + .6 && z > PEN.z1 - 1) continue; const key = x.toFixed(1) + z.toFixed(1); if (done[key]) continue; done[key] = 1; put('fence_post', x, z, a, 0, { sector: sec }); } }, done = {}, gx = W.gateHalf - .3;
+    run(PEN.x0, PEN.z1, -gx, PEN.z1, 0); run(gx, PEN.z1, PEN.x1, PEN.z1, 0); run(PEN.x1, PEN.z1, PEN.x1, PEN.z0, 5); run(PEN.x1, PEN.z0, PEN.x0, PEN.z0, 5); run(PEN.x0, PEN.z0, PEN.x0, PEN.z1, 5);
   }
-  /* six groups against the wall: one large, one medium, one small. Everything else stays empty lawn */
-  function dressing() {
-    const G = [ // azimuth, [key, sideways, inwards, turn, scale]
-      [-52, ['tree', 0, 5, 20, 1.05], ['hay', 4.4, 6.4, 15, 1], ['churn', 6.9, 7.6, -30, 1]], [50, ['tree2', 0, 5.4, -40, 1.12], ['drum', -4.2, 6.6, 10, 1], ['tyre', -6.2, 8, 25, 1]], [-86, ['tree2', 1, 5, 100, .95], ['barrow', -4.6, 7.6, 60, 1], ['crate', -1.8, 9, -15, 1]], [98, ['tree', 0, 5, 160, 1.15], ['crate', 4.4, 6.8, 30, 1], ['bush', 7, 5, 0, 1]],
-      [-150, ['tree', 0, 5.2, 70, 1], ['tyre', 4.2, 7, -40, 1.1], ['drum', 6.2, 8, 0, 1]], [146, ['tree2', 0, 5.2, 10, 1.05], ['barrow', -4.6, 7.6, -120, 1], ['bush', 4.6, 5.4, 60, 1.1]], [-32, ['bush', 0, 3.4, 40, 1.1]], [24, ['bush', 0, 3.6, -70, 1.25]], [-14, ['bush', 0, 3.2, 10, .95]], [120, ['bush', 0, 3.4, 5, 1.2]], [-118, ['bush', 0, 3.4, 95, 1.15]], [178, ['hay', -5, 5, 12, 1.05], ['churn', -8, 6, 80, 1]]];
-    for (const [a, ...items] of G) for (const [k, side, inn, turn, s] of items) { const [x, z] = az(a, S().RADIUS - inn), c = Math.cos(a * D), q = Math.sin(a * D), e = put(k, x + c * side, z + q * side, turn, s, { sector: 1 + Math.floor(((a + 390) % 360) / 60) }); if (e) { const b = box(e), r = k.startsWith('tree') ? 1.2 : Math.min(b.max.x - b.min.x, b.max.z - b.min.z) * .5; colliders.push({ t: 'c', x: x + c * side, z: z + q * side, r, h: 3 }); } }
+  function stalls() {
+    const st = (id, prop, o) => { const [x, z, t] = AT[id], e = put(prop, x, z, t, o.scale || 0, { sector: o.sector || 0, live: /__/, solo: o.solo, y: o.y, shade: id !== 'record' }); return station(id, Object.assign({ e }, o)); };
+    st('trail', 'trailstall', { scale: 1.15, front: 6.3, r: 3.4, cam: .22, h: 9 }); st('shop', 'upstall', { scale: 1.15, front: 6.3, r: 3.4, cam: .3, sector: 6, h: 9 }); st('slots', 'slotboard', { front: 2.4, r: 2.3, cam: .1, h: 4.4 });
+    st('ring', 'none', { r: RING_R, h: 6 }); st('pad', 'pad', { r: 2.1, solo: true, h: .4 }); st('portal', 'portal', { front: 4, r: 3.2, cam: .15, sector: 7, h: 12 }); st('record', 'recordsign', { r: 0, sector: 1, h: 14, y: (W.wallH || 9) - .4, scale: 1.75 });
+    stations.ring.cam = .14; stations.pad.stand = { x: AT.pad[0], z: AT.pad[1], ry: Math.atan2(AT.ring[0] - AT.pad[0], AT.ring[1] - AT.pad[1]) }; stations.start = { id: 'start', x: AT.start[0], z: AT.start[1], ry: AT.start[2] * D, r: 0, obj: null, top: new V3(AT.start[0], 6, AT.start[1]), stand: { x: AT.start[0], z: AT.start[1], ry: AT.start[2] * D }, cam: 0 };
+    const pe = stations.pad.e; W.padH = pe ? box(pe).max.y : 0;
+    const t = stations.trail, s = stations.shop, c = (q, color) => W.ring({ x: q.x, z: q.z, r: 3.4, color, dashes: 12, width: .5, fill: 1, glow: 5, spin: .12 }); t.ring = c(t, '#12E6FF'); s.ring = c(s, '#FFC814'); stations.ring.ring = W.ring({ x: AT.ring[0], z: AT.ring[1], r: RING_R, color: '#ffffff', dashes: 18, width: .34, fill: .04, glow: 0, spin: .1 });
   }
-  /* one indigo family, hand placed in front (azimuth -60..60), loosely filled behind. The sky right behind the silo stays free */
-  function skyline() {
-    const L = [['silos', -49, 84, 1.05], ['barn', -36, 92, 1.1], ['mill', -28, 80, 1], ['tower', -18, 98, 1.05], ['dish', -3, 104, 1], ['silos', 19, 98, 1.05], ['mill', 29, 86, 1.1], ['barn', 40, 84, 1], ['tower', 51, 88, 1.15], ['dish', 63, 92, 1], ['silos', 78, 86, 1.1], ['barn', 94, 96, 1.1], ['mill', 110, 84, 1], ['tower', 128, 92, 1], ['silos', 146, 88, 1], ['dish', 163, 96, 1.1], ['barn', 180, 86, 1], ['tower', -162, 90, 1.1], ['mill', -146, 84, 1.05], ['silos', -128, 94, 1.1], ['barn', -110, 86, 1], ['dish', -94, 92, 1], ['tower', -78, 88, 1.05], ['mill', -63, 98, 1.1]];
-    L.forEach(([k, a, r, s], i) => { const [x, z] = az(a, r); put(k, x, z, -a + ((i * 53) % 41 - 20), s * (1 + ((i * 29) % 7 - 3) * .025), { y: S().hillY(x, z) - 1.3, sector: 1 + Math.floor(((a + 390) % 360) / 60), live: k === 'mill' || k === 'dish' ? /__/ : null, shade: false }); });
-  }
-  /* a hen got there first: by the nest, near the cart, in the pen, on the way to the bus. All hens together are two instanced draws. */
-  let flock = null; const HENS = [[3.2, -14.6, -40, .95], [12.2, -3.8, -120, 1]];
-  function henhouse() {
-    const n = find('hen'); if (!n) return; const g = A().prop(n); g.updateMatrixWorld(true); const hd = A().part(g, 'head'), all = A().meshes(g, /__head/), H = hd ? A().meshes(hd, null, hd) : []; const mk = l => { const m = new T.InstancedMesh(A().merge(l), A().mat(g.userData.set), HENS.length); m.frustumCulled = false; m.receiveShadow = true; root.add(m); m.name = 'flock'; return m; };
-    flock = { body: mk(all), head: hd ? mk(H) : null, piv: hd ? hd.getWorldPosition(new V3()) : null }; HENS.forEach(([x, z, t, s]) => { const o = new T.Object3D(); o.position.set(x, 0, z); o.rotation.y = t * D; o.scale.setScalar(s); root.add(o); hens.push({ obj: o, x, z, s, ry: t * D, t: x * 1.7 + 9, hop: 0, blob: S().blob({ follow: o, r: .75 * s }) }); });
-  }
-  const fm = new T.Matrix4(), fq = new T.Quaternion(), fe = new T.Euler(), one = new V3(1, 1, 1);
+  /* few trees, by the wall, in groups of different sizes */
+  const TREES = W.TREES = [['tree_a', -40, 22, 20, 1.65], ['bush', -41, 16, 0, 1.62], ['tree_b', 41, -17, 40, 1.65], ['bush', 41, -10, 10, 1.35], ['tree_a', 38, -40, 0, 1.88], ['bush', 32.5, -41.5, 60, 1.62], ['tree_b', 40, 26, 110, 1.5], ['tree_a', -39, 40, 200, 1.72], ['bush', -33, 42, 30, 1.62], ['tree_b', 24, 41, 80, 1.65], ['bush', 29.5, 42, 0, 1.35], ['tree_b', -10, 42, 10, 1.42], ['bush', 9, -42.5, 0, 1.49], ['bush', -4, -42.8, 90, 1.22]];
+  const crowns = [];
+  function trees() { for (const [k, x, z, t, s] of TREES) { const e = put(k, x, z, t, s, { sector: Math.abs(z) > Math.abs(x) ? (z < 0 ? 1 : 3) : x > 0 ? 2 : 4 }); if (e) { colliders.push({ t: 'c', x, z, r: k === 'bush' ? 1.6 * s : 1.3 * s, h: 3 }); e.g.updateMatrixWorld(true); crowns.push(box(e)); } } }
+
   /* everything you cannot walk through */
   function solid() {
-    const c = (x, z, r, h) => colliders.push({ t: 'c', x, z, r, h: h || 9 }), b = (x, z, hx, hz, ry, h) => colliders.push({ t: 'b', x, z, hx, hz, ry: ry || 0, h: h || 9 });
-    const local = (id, dx, dz) => { const [x, z, t] = AT[id], q = t * D; return [x + Math.cos(q) * dx + Math.sin(q) * dz, z - Math.sin(q) * dx + Math.cos(q) * dz]; };
-    const ext = (id, hx, hz) => { const e = stations[id].e; if (!e) return [hx, hz, 0, 0]; const r = e.g.rotation.y; e.g.rotation.y = 0; e.g.updateMatrixWorld(true); const q = box(e); e.g.rotation.y = r; e.g.updateMatrixWorld(true); return [(q.max.x - q.min.x) / 2, (q.max.z - q.min.z) / 2, (q.max.x + q.min.x) / 2 - AT[id][0], (q.max.z + q.min.z) / 2 - AT[id][1]]; };
-    for (const [id, hx, hz] of [['shop', 3.6, 2], ['trail', 4.4, 2.2], ['barstand', 2.6, 1.3], ['coop', 2.4, 2.2]]) { const [w, d, ox, oz] = ext(id, hx, hz), p = local(id, ox, oz); b(p[0], p[1], w * .92, d * .86, AT[id][2] * D, stations[id].e ? stations[id].top.y - .8 : 6); }
-    c(AT.mast[0], AT.mast[1], 1.1, 14); c(AT.slots[0], AT.slots[1], .8); c(AT.silo[0], AT.silo[1], 5.4, 24); c(AT.rock[0], AT.rock[1], 2.5, 2); const g = W.gateHalf || 3.4; c(-g + .3, PEN.z1, .75); c(g - .3, PEN.z1, .75);
-    b(AT.mat[0], AT.mat[1] - 3.9, 2, .45, 0, 6);                                                     // the cracked mirror behind the lift mat
-    b((PEN.x0 - g) / 2, PEN.z1, (-g - PEN.x0) / 2, .35, 0, 2.4); b((PEN.x1 + g) / 2, PEN.z1, (PEN.x1 - g) / 2, .35, 0, 2.4); b(PEN.x1, -31, .35, 10, 0, 2.4); b(PEN.x0, -31, .35, 10, 0, 2.4); b(0, PEN.z0, 16, .35, 0, 2.4);
+    const b = (x, z, hx, hz, ry, h) => colliders.push({ t: 'b', x, z, hx, hz, ry: ry || 0, h: h || 9 });
+    for (const [id, hx, hz, h] of [['trail', 5, 2.6, 9], ['shop', 5, 2.6, 9], ['slots', 2.6, .5, 4], ['portal', 5, 1.6, 11]]) { const [x, z, t] = AT[id], e = stations[id].e; let w = hx, d = hz, ox = 0, oz = 0, H = h; if (e) { const r = e.g.rotation.y; e.g.rotation.y = 0; e.g.updateMatrixWorld(true); const q = box(e); e.g.rotation.y = r; e.g.updateMatrixWorld(true); w = (q.max.x - q.min.x) / 2 * .9; d = (q.max.z - q.min.z) / 2 * .82; ox = (q.max.x + q.min.x) / 2 - x; oz = (q.max.z + q.min.z) / 2 - z; H = q.max.y; } const p = out(x, z, t * D, oz, ox); b(p.x, p.z, w, d, t * D, id === 'trail' || id === 'shop' ? Math.min(H, 11) : H); }
+    const g = W.gateHalf || 4.8; for (const s of [-1, 1]) colliders.push({ t: 'c', x: s * (g - .5), z: PEN.z1, r: .8, h: 9 });
+    b((PEN.x0 - g) / 2, PEN.z1, (-g - PEN.x0) / 2, .4, 0, 2.6); b((PEN.x1 + g) / 2, PEN.z1, (PEN.x1 - g) / 2, .4, 0, 2.6); b(PEN.x1, -22, .4, 14, 0, 2.6); b(PEN.x0, -22, .4, 14, 0, 2.6); b(0, PEN.z0, 19, .4, 0, 2.6);
+    COLOSSI.forEach(c => colliders.push({ t: 'c', x: c.x, z: c.z, r: c.h * .36, h: c.h }));
   }
-  const loc = new V3();
   function collide(p, r) {
     let hit = false; const y = p.y || 0; for (let pass = 0; pass < 2; pass++) for (const c of colliders) { if (y > c.h) continue;
       if (c.t === 'c') { const dx = p.x - c.x, dz = p.z - c.z, q = c.r + r, d = dx * dx + dz * dz; if (d < q * q) { const l = Math.sqrt(d) || 1e-4; p.x = c.x + dx / l * q; p.z = c.z + dz / l * q; hit = true; } }
-      else { const s = Math.sin(c.ry), k = Math.cos(c.ry), dx = p.x - c.x, dz = p.z - c.z, lx = dx * k - dz * s, lz = dx * s + dz * k, qx = Math.max(-c.hx, Math.min(c.hx, lx)), qz = Math.max(-c.hz, Math.min(c.hz, lz)); let nx = lx - qx, nz = lz - qz, d = Math.hypot(nx, nz); if (d < r) { let ox, oz; if (d > 1e-5) { ox = qx + nx / d * r; oz = qz + nz / d * r; } else { const ex = c.hx - Math.abs(lx), ez = c.hz - Math.abs(lz); if (ex < ez) { ox = Math.sign(lx || 1) * (c.hx + r); oz = lz; } else { ox = lx; oz = Math.sign(lz || 1) * (c.hz + r); } } p.x = c.x + ox * k + oz * s; p.z = c.z - ox * s + oz * k; hit = true; } } }
-    const R = S().RADIUS - 1.4 - r, d = Math.hypot(p.x, p.z); if (d > R) { p.x *= R / d; p.z *= R / d; hit = true; } return hit;
+      else { const s = Math.sin(c.ry), k = Math.cos(c.ry), dx = p.x - c.x, dz = p.z - c.z, lx = dx * k - dz * s, lz = dx * s + dz * k, qx = clamp(lx, -c.hx, c.hx), qz = clamp(lz, -c.hz, c.hz), nx = lx - qx, nz = lz - qz, d = Math.hypot(nx, nz); if (d < r) { let ox, oz; if (d > 1e-5) { ox = qx + nx / d * r; oz = qz + nz / d * r; } else { const ex = c.hx - Math.abs(lx), ez = c.hz - Math.abs(lz); if (ex < ez) { ox = Math.sign(lx || 1) * (c.hx + r); oz = lz; } else { ox = lx; oz = Math.sign(lz || 1) * (c.hz + r); } } p.x = c.x + ox * k + oz * s; p.z = c.z - ox * s + oz * k; hit = true; } } }
+    const R = S().HALF_PARK - 1.3 - r; for (const k of ['x', 'z']) if (Math.abs(p[k]) > R) { p[k] = Math.sign(p[k]) * R; hit = true; } return hit;
   }
-  function tallAt(x, z) { let h = 0; for (const c of colliders) { if (c.h <= h || c.h > 13) continue; const dx = x - c.x, dz = z - c.z; if (c.t === 'c' ? dx * dx + dz * dz < c.r * c.r : (() => { const s = Math.sin(c.ry), k = Math.cos(c.ry); return Math.abs(dx * k - dz * s) < c.hx && Math.abs(dx * s + dz * k) < c.hz; })()) h = c.h; } return h; }
-  function floorAt(x, z) { for (const id of ['mat', 'nest']) { const s = stations[id]; if (s && s.floor && Math.hypot(x - s.x, z - s.z) < s.r * (id === 'nest' ? .8 : 1)) return s.floor; } return 0; }
-  function near(x, z) { let best = null, bd = 1e9; for (const id of ['mat', 'nest', 'shop', 'trail', 'barstand', 'slots', 'gate']) { const s = stations[id]; if (!s) continue; const d = Math.hypot(x - (s.tx === undefined ? s.x : s.tx), z - (s.tz === undefined ? s.z : s.tz)); if (d < s.r && d < bd) { bd = d; best = s; } } return best; }
+  const inside = (c, x, z, m) => { const dx = x - c.x, dz = z - c.z; if (c.t === 'c') return dx * dx + dz * dz < (c.r + m) * (c.r + m); const s = Math.sin(c.ry), k = Math.cos(c.ry); return Math.abs(dx * k - dz * s) < c.hx + m && Math.abs(dx * s + dz * k) < c.hz + m; };
+  /* is this point inside a tree, a bush or a giant? The camera asks before it goes there */
+  function solidAt(x, y, z) { const q = 1.5; for (const b of crowns) if (x > b.min.x - q && x < b.max.x + q && y < b.max.y + 1 && y > b.min.y - 1 && z > b.min.z - q && z < b.max.z + q) return true; for (const c of COLOSSI) if (y < c.h * 1.05 && Math.hypot(x - c.x, z - c.z) < c.h * .46) return true; return false; }
+  function tallAt(x, z) { let h = 0; for (const c of colliders) if (c.h > h && c.h < 13 && inside(c, x, z, 0)) h = c.h; return h; }
+  function floorAt(x, z) { const p = AT.pad; return W.padH && Math.hypot(x - p[0], z - p[1]) < 2.1 ? W.padH + padY : 0; }
+  function near(x, z) { let best = null, bd = 1e9; for (const id of ['pad', 'trail', 'shop', 'slots', 'portal', 'gate']) { const s = stations[id]; if (!s) continue; const d = Math.hypot(x - s.x, z - s.z); if (d < s.r && d < bd) { bd = d; best = s; } } return best; }
+  /* the throw is filmed from here: towards the giants, with room for the lens */
+  function throwSpot(p) {
+    const C = [-30, -27], yaw = (x, z) => { const az = Math.atan2(C[0] - x, -(C[1] - z)); return -(az - 15 * D); }, R = S().HALF_PARK - 3;
+    const ok = (x, z) => { const y = yaw(x, z), sx = Math.sin(y), cz = Math.cos(y); if ((x < -9 && z < 4) || (z < -5 && Math.abs(x) < 21)) return false; for (const c of colliders) { if (inside(c, x, z, 1.6)) return false; for (let d = 3; d <= 15; d += 2) if (inside(c, x + sx * d, z + cz * d, .8) && c.h > 2) return false; } return Math.abs(x + sx * 15) < R && Math.abs(z + cz * 15) < R; };
+    let x = p.x, z = p.z; if (!ok(x, z)) { let bd = 1e9; for (const [a, b] of [[0, 10], [6, 13], [-5, 14], [12, 14], [2, 20], [18, 12], [24, 4], [-12, 20]]) { if (!ok(a, b)) continue; const d = Math.hypot(a - p.x, b - p.z); if (d < bd) { bd = d; x = a; z = b; } } } return { x, z, yaw: yaw(x, z) };
+  }
 
-  /* ---- one mesh per atlas and sector */
-  let statics = [];
+  /* ---- one mesh per atlas and side; moving parts and solo props stay objects */
   function merge() {
     const bins = {};
-    for (const e of placed) { const skip = e.live; for (const m of A().meshes(e.g, skip, null)) { const k = e.set + '|' + e.sector; (bins[k] || (bins[k] = [])).push({ geo: m.geo, matrix: new T.Matrix4().multiplyMatrices(e.g.matrixWorld, m.matrix), tint: e.tint }); } if (skip) lift(e); }
-    for (const k in bins) { const [set, sec] = k.split('|'), m = new T.Mesh(A().merge(bins[k]), A().mat(set)); m.name = 'static_' + set + '_' + sec; m.receiveShadow = true; m.castShadow = false; m.matrixAutoUpdate = false; root.add(m); statics.push(m); }
+    for (const e of placed) { if (e.solo) { root.add(e.g); e.g.traverse(o => { if (o.isMesh) o.castShadow = false; }); continue; } const skip = e.live; for (const m of A().meshes(e.g, skip, null)) { const k = e.set + '|' + e.sector + (m.mesh.material === A().mat(e.set) ? '' : '|glow'); (bins[k] || (bins[k] = { mat: m.mesh.material, list: [] })).list.push({ geo: m.geo, matrix: new T.Matrix4().multiplyMatrices(e.g.matrixWorld, m.matrix), tint: e.tint }); } if (skip) lift(e); }
+    for (const k in bins) { const m = new T.Mesh(A().merge(bins[k].list), bins[k].mat); m.name = 'static_' + k.replace(/\|/g, '_'); m.receiveShadow = !/city/.test(k); m.castShadow = false; m.matrixAutoUpdate = false; m.frustumCulled = false; m.geometry.computeBoundingBox(); statics.push(m); root.add(m); }
+    S().onRender = cull;
   }
-  function lift(e) { // moving parts leave the merged mesh and keep their place
-    const parts = []; e.g.traverse(o => { if (o !== e.g && e.live.test(o.name) && !(o.parent && e.live.test(o.parent.name))) parts.push(o); }); e.parts = {};
-    if (e.key === 'silo') { portholes(e, parts.filter(p => /port/i.test(p.name))); parts.splice(0, parts.length, ...parts.filter(p => !/port/i.test(p.name))); }
-    for (const p of parts) { root.attach(p); p.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); const n = p.name.split('__')[1].toLowerCase(); (e.parts[n] = p).userData.rest = { p: p.position.clone(), q: p.quaternion.clone(), s: p.scale.clone() }; }
-    const P = e.parts, any = re => Object.keys(P).filter(k => re.test(k)).map(k => P[k]);
-    if (e.key === 'mill') any(/blade|sail|rotor|fan/).forEach(o => movers.push(dt => o.rotateZ(dt * .55)));
-    if (e.key === 'dish') any(/./).forEach(o => { let t = o.position.x; movers.push(dt => { t += dt * .22; o.quaternion.copy(o.userData.rest.q); o.rotateY(Math.sin(t) * .6); }); });
-    if (e.key === 'nest') nest.parts = { bowl: any(/bowl|top|nest/)[0], spring: any(/spring/) };
-    if (e.key === 'mast') flag = any(/flag/)[0] ? { o: any(/flag/)[0], y: 0, to: 0, v: 0 } : null;
-    if (e.key === 'gate') gate = any(/door/);
-    if (e.key === 'shop' || e.key === 'trail' || e.key === 'coop') any(/sign|lamp|vane|cock|fan|propeller|brush/).forEach((o, i) => { let t = i * 2; movers.push(dt => { t += dt; o.quaternion.copy(o.userData.rest.q); o.rotateZ(Math.sin(t * 1.3) * .05); }); });
-  }
-  /* 12 portholes in one draw: brightness is a vertex colour */
-  function portholes(e, list) {
-    if (!list.length) return; list.sort((a, b) => +a.name.match(/(\d+)\D*$/)[1] - +b.name.match(/(\d+)\D*$/)[1]); const L = [], span = []; let n = 0; for (const p of list) { const c = p.isMesh ? 0 : 0; void c; const from = n; for (const m of A().meshes(p, null, e.g)) { L.push({ geo: m.geo, matrix: new T.Matrix4().multiplyMatrices(e.g.matrixWorld, m.matrix), tint: new T.Color(1, 1, 1) }); n += m.geo.attributes.position.count; } span.push([from, n]); p.visible = false; p.parent.remove(p); }
-    const m = new T.Mesh(A().merge(L), A().matVariant(e.set, { vertexColors: true, gloss: .5 }, 'ports')); m.name = 'portholes'; root.add(m); ports = { m, span, lit: span.map(() => 0), to: span.map(() => 0) }; m.material.userData.u.uGlow.value = .42; paintPorts();
-  }
-  function paintPorts() { const c = ports.m.geometry.attributes.color; ports.span.forEach(([a, b], i) => { const k = ports.lit[i], r = .20 + k * .86, g = .22 + k * .74, bl = .42 + k * .42; for (let j = a; j < b; j++) c.setXYZ(j, r, g, bl); }); c.needsUpdate = true; }
-  const shadeList = () => root.children.filter(o => o.name !== 'chalk' && o.name !== 'flock');   // statics, moving parts at rest
+  /* tighter than three's bounding spheres: a tall tower beside the camera is not drawn */
+  const statics = [], fru = new T.Frustum(), fm = new T.Matrix4(); function cull(cam) { if (!S().hub.visible) return; fru.setFromProjectionMatrix(fm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); for (const m of statics) m.visible = fru.intersectsBox(m.geometry.boundingBox); }
+  function lift(e) { const L = []; e.g.traverse(o => { if (o !== e.g && e.live.test(o.name) && !(o.parent && e.live.test(o.parent.name))) L.push(o); }); e.parts = {}; for (const p of L) { root.attach(p); p.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } }); (e.parts[p.name.split('__')[1].toLowerCase()] = p).userData.rest = { p: p.position.clone(), q: p.quaternion.clone(), s: p.scale.clone() }; } }
+  /* the ground shade is drawn from the props themselves, before they are gone into the merged meshes */
+  function shade() { const g = new T.Group(), L = placed.filter(e => e.shade); L.forEach(e => { if (!e.g.parent) g.add(e.g); }); S().hub.add(g); g.updateMatrixWorld(true); S().bakeGround([g, ...L.filter(e => e.solo).map(e => e.g)]); S().hub.remove(g); }
 
-  /* ---- chalk arrows to the goal */
-  let goal = null; const am = new T.Matrix4(), aq = new T.Quaternion(), up = new V3(0, 1, 0);
+  /* ---- the giants */
+  const colossi = W.colossi = [];
+  function giants() {
+    const kit = EGG.petKit; if (!kit || !A().petsReady) return;
+    COLOSSI.forEach((c, i) => { let pet; try { pet = kit.make(Object.assign({ scale: 1 }, c.make)); } catch (e) { return; } const g = pet.mesh.geometry; g.computeBoundingBox(); pet.mesh.scale.setScalar(c.h / g.boundingBox.max.y); pet.mesh.position.set(c.x, 0, c.z); pet.mesh.rotation.y = c.turn * D; if (EGG.petLook) EGG.petLook.apply(pet, c.look, { facet: c.facet || 7, big: true }); pet.mesh.frustumCulled = true; pet.mesh.castShadow = false; pet.mesh.receiveShadow = false; pet.mesh.name = 'colossus'; root.add(pet.mesh); const clip = kit.clip('idle'); if (clip) { const a = pet.mixer.clipAction(clip); a.play(); a.time = i * .7; } colossi.push({ pet, c }); S().blob({ x: c.x, z: c.z, r: c.h * .32, d: c.h * .3, k: .7 }); });
+  }
+
+  /* ---- rings on the grass: every ring in one draw */
+  const rings = []; let ringM = null; const MAXR = 12;
+  function ringMesh() {
+    const pos = [], kind = [], ix = []; pos.push(-1.35, 0, -1.35, 1.35, 0, -1.35, -1.35, 0, 1.35, 1.35, 0, 1.35); kind.push(0, 0, 0, 0); ix.push(0, 2, 1, 1, 2, 3); const n = 40; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; for (const y of [0, 1]) { pos.push(Math.cos(a), y, Math.sin(a)); kind.push(1); } } for (let i = 0; i < n; i++) { const b = 4 + i * 2; ix.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); }
+    const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('aKind', new T.Float32BufferAttribute(kind, 1)); g.setIndex(ix); for (const [k, s] of [['aP', 4], ['aC', 4], ['aD', 4]]) { const a = new T.InstancedBufferAttribute(new Float32Array(MAXR * s), s); a.setUsage(T.DynamicDrawUsage); g.setAttribute(k, a); } g.instanceCount = 0;
+    ringM = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: { uTime: toyMaterial.time },
+      vertexShader: 'attribute float aKind; attribute vec4 aP, aC, aD; varying vec3 vL; varying float vKind, vF; varying vec4 vC, vD; uniform float uTime; void main(){ vKind = aKind; vF = 1.0; vC = aC; vD = aD; vL = position; vec3 p = position; p.xz *= aP.z; float h = floor( aD.w ) * 0.1; p.y = aKind > 0.5 ? p.y * h : 0.035; if ( aKind > 0.5 && h < 0.05 ) p *= 0.0; p.xz += aP.xy; vL.y = position.y; if ( aKind > 0.5 ) vF = abs( dot( position.xz, normalize( cameraPosition.xz - p.xz ) ) ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 ); }',
+      fragmentShader: `varying vec3 vL; varying float vKind, vF; varying vec4 vC, vD; uniform float uTime; void main(){ vec3 c = vC.rgb; float a;
+	if ( vKind > 0.5 ) { float t = vL.y; a = pow( 1.0 - t, 1.55 ) * ( 0.9 + 0.1 * sin( uTime * 2.2 + t * 5.0 ) ); c = mix( c, vec3( 1.0 ), 0.28 * ( 1.0 - t ) ); if ( !gl_FrontFacing ) a *= 0.7; a *= smoothstep( 0.0, 0.75, vF ); }
+	else { float r = length( vL.xz ), w = vD.y, ang = atan( vL.z, vL.x ) / 6.28318 + uTime * fract( vD.w ) * 0.1, seg = fract( ang * vD.x ), arc = 6.28318 / vD.x; vec2 q = vec2( max( 0.0, ( abs( seg - 0.5 ) - 0.31 ) * arc ), abs( r - 1.0 ) ); float d = length( q ) - w * 0.5, aa = fwidth( r ) * 0.9; float dash = 1.0 - smoothstep( -aa, aa, d );
+		float inner = smoothstep( 1.0, 0.2, r ) * 0.55 + smoothstep( 0.45, 1.0, r ) * step( r, 1.0 ) * 0.9, halo = exp( -max( 0.0, r - 1.0 ) * 9.0 ) * step( 1.0, r ) * 0.9; a = max( vD.z * ( r < 1.0 ? inner : halo ), dash ); c = mix( c, vec3( 1.0 ), max( dash * 0.30, vD.z * 0.25 * smoothstep( 1.0, 0.2, r ) ) ); }
+	gl_FragColor = vec4( c, a * vC.a ); if ( gl_FragColor.a < 0.003 ) discard; 
+	#include <colorspace_fragment>
+}` })); ringM.frustumCulled = false; ringM.renderOrder = 2; ringM.name = 'rings'; root.add(ringM);
+  }
+  W.ring = o => { const R = Object.assign({ x: 0, z: 0, r: 3, color: '#ffffff', dashes: 12, width: .25, fill: .2, glow: 0, spin: .1, k: 1 }, o); R.col = new T.Color(R.color); R.remove = () => { const i = rings.indexOf(R); if (i >= 0) rings.splice(i, 1); }; rings.push(R); return R; };
+  function stepRings() { const a = ringM.geometry.attributes; let n = 0; for (const R of rings) { if (R.k <= .001 || n >= MAXR) continue; a.aP.setXYZW(n, R.x, R.z, R.r, 0); a.aC.setXYZW(n, R.col.r, R.col.g, R.col.b, R.k); a.aD.setXYZW(n, R.dashes, R.width / R.r, R.fill, Math.round(R.glow * 10) + clamp(R.spin, 0, .99)); n++; } ringM.geometry.instanceCount = n; ringM.visible = n > 0; a.aP.needsUpdate = a.aC.needsUpdate = a.aD.needsUpdate = true; }
+
+  /* ---- white arrows on the grass to the goal: fat moulded chevrons that run towards it */
+  let goal = null, arrows = null, over = null; const am = new T.Matrix4(), aq = new T.Quaternion(), Y = new V3(0, 1, 0), tv = new V3();
   function arrowMesh() {
-    const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.lineCap = x.lineJoin = 'round'; let s = 5; const r = () => (s = s * 16807 % 2147483647) / 2147483647; for (const [w, a] of [[21, .92], [10, .5]]) { x.strokeStyle = `rgba(255,248,226,${a})`; x.lineWidth = w; x.beginPath(); x.moveTo(24, 88); x.lineTo(63, 38); x.lineTo(105, 85); x.stroke(); }
-    x.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 420; i++) { x.fillStyle = `rgba(0,0,0,${.25 + r() * .6})`; x.beginPath(); x.ellipse(r() * 128, r() * 128, .8 + r() * 2.6, .8 + r() * 1.3, r() * 3, 0, 7); x.fill(); }
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; arrows = new T.InstancedMesh(new T.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 24); arrows.count = 0; arrows.frustumCulled = false; arrows.renderOrder = 1; arrows.name = 'chalk'; root.add(arrows);
+    const s = new T.Shape(); s.moveTo(-.62, -.5); s.lineTo(-.2, -.5); s.lineTo(.42, 0); s.lineTo(-.2, .5); s.lineTo(-.62, .5); s.lineTo(-.06, 0); s.closePath(); const g = new T.ExtrudeGeometry(s, { depth: .1, bevelEnabled: true, bevelThickness: .06, bevelSize: .07, bevelSegments: 2, curveSegments: 1 }); g.rotateX(-Math.PI / 2); g.rotateY(Math.PI / 2); // points to -z
+    const m = toyMaterial({ color: '#ffffff', gloss: .35, rimAmt: .1, shade: '#9fd0ff', shadeAmt: .4 }); m.userData.u.uGlow.value = .35; arrows = new T.InstancedMesh(g, m, 20); arrows.count = 0; arrows.frustumCulled = false; arrows.name = 'arrows'; root.add(arrows);
+    over = S().label({ size: 2.1, minPx: 26, maxPx: 90, hidden: true, bias: 2 }, [{ t: S().ICON.down, c: '#ffffff', c2: '#e3ecff' }]);
   }
-  function stepArrows(h) { if (!arrows) return; if (!goal || !h) { arrows.count = 0; return; } const dx = goal.x - h.x, dz = goal.z - h.z, d = Math.hypot(dx, dz), stop = goal.r || 3.2; let n = 0; if (d > stop + 2) { aq.setFromAxisAngle(up, Math.atan2(-dx, -dz)); for (let s = 2.2 + (clock * 1.1 % 1.9); s < d - stop && n < 24; s += 1.9) { const k = Math.min(1, (s - 2) / 1.2, (d - stop - s) / 1.2), px = h.x + dx / d * s, pz = h.z + dz / d * s; if (k <= 0) continue; const w = Math.sin(s * 2.1) * .12; am.compose(loc.set(px + dz / d * w, floorAt(px, pz) + .035, pz - dx / d * w), aq, new V3(k, 1, k)); arrows.setMatrixAt(n++, am); } } arrows.count = n; arrows.instanceMatrix.needsUpdate = true; }
+  function stepArrows(h) {
+    if (!goal || !h) { arrows.count = 0; if (over) over.hidden = true; return; } const dx = goal.x - h.x, dz = goal.z - h.z, d = Math.hypot(dx, dz), stop = goal.r === undefined ? 1.6 : goal.r; let n = 0; if (d > stop + 2.4) { aq.setFromAxisAngle(Y, Math.atan2(-dx, -dz)); const gap = 2.7; for (let s = 2 + (clock * 2.4 % gap); s < d - stop + .4 && n < 20; s += gap) { const k = clamp(Math.min((s - 1.8) / 2.6, (d - stop + .9 - s) / 1.2), 0, 1); if (k <= .02) continue; const q = .85 + .7 * Math.min(1, s / Math.max(6, d)); am.compose(tv.set(h.x + dx / d * s, .06 + floorAt(h.x + dx / d * s, h.z + dz / d * s), h.z + dz / d * s), aq, new V3(q * k, 1, q * k)); arrows.setMatrixAt(n++, am); } } arrows.count = n; arrows.instanceMatrix.needsUpdate = true;
+    if (over) { over.hidden = goal.arrow === false || d < stop + .6; over.pos.set(goal.x, (goal.y === undefined ? 4.6 : goal.y) + Math.abs(Math.sin(clock * 3.6)) * .8, goal.z); }
+  }
 
-  function applyNest() { const P = nest.parts, dy = -nest.k * (nest.k > 0 ? .95 : .7); const s = stations.nest; if (s) s.floor = s.rest + dy; if (!P) return; if (P.bowl) P.bowl.position.y = P.bowl.userData.rest.p.y + dy; P.spring.forEach(o => { const h = P.bowl ? Math.max(.5, P.bowl.userData.rest.p.y - o.userData.rest.p.y) : 1.2; o.scale.y = o.userData.rest.s.y * Math.max(.2, 1 + dy / h); }); }
-  function update(dt, h) {
-    clock += dt; for (const m of movers) m(dt); stepArrows(h);
-    if (nest.free) { const w = 2 * Math.PI * 2.6; nest.v += (-w * w * nest.k - 2 * .16 * w * nest.v) * Math.min(dt, .033); nest.k += nest.v * Math.min(dt, .033); if (Math.abs(nest.k) + Math.abs(nest.v) < .002) { nest.k = nest.v = 0; nest.free = false; } applyNest(); }
-    if (flag) { flag.y += (flag.to - flag.y) * (1 - Math.exp(-dt * 3)); flag.o.position.y = flag.o.userData.rest.p.y + flag.y; flag.o.quaternion.copy(flag.o.userData.rest.q); flag.o.rotateY(Math.sin(clock * 1.7) * .16 + Math.sin(clock * 4.3) * .05); }
-    if (ports) { let ch = false; ports.to.forEach((t, i) => { if (Math.abs(ports.lit[i] - t) > .01) { ports.lit[i] += (t - ports.lit[i]) * (1 - Math.exp(-dt * 5)); ch = true; } }); if (ch) paintPorts(); }
-    for (const q of hens) { q.t += dt; const c = q.t % 5.2, peck = c < 1.5 ? Math.max(0, Math.sin(c * 12.5)) * (c < 1.1 ? 1 : 0) : 0, o = q.obj; if (q.hop > 0) { q.hop = Math.max(0, q.hop - dt * 2.6); } const y = Math.sin(q.hop * Math.PI) * 1.1; o.position.y = y; o.scale.set(q.s * (1 - y * .06), q.s * (1 + y * .1), q.s * (1 - y * .06)); const turn = q.ry + Math.sin(q.t * .37) * .5; o.rotation.y = turn; q.yaw = (q.yaw || 0) + ((c > 2 ? Math.sign(Math.sin(q.t * 1.9)) * .45 : 0) - (q.yaw || 0)) * (1 - Math.exp(-dt * 22)); o.rotation.x = peck * .28; o.updateMatrix(); const i = hens.indexOf(q); flock.body.setMatrixAt(i, o.matrix); if (flock.head) { fm.compose(flock.piv, fq.setFromEuler(fe.set(peck * .75, q.yaw, 0, 'YXZ')), one); flock.head.setMatrixAt(i, fm.premultiply(o.matrix)); } } if (flock) { flock.body.instanceMatrix.needsUpdate = true; if (flock.head) flock.head.instanceMatrix.needsUpdate = true; }
+  /* ---- signs: everything written in the park */
+  const L = W.labels = {}, live = W.live = { income: 0, slots: 1, slotCost: null, cash: Infinity, nextBar: null, best: '', portal: 0 };
+  const local = (id, x, y, z) => { const [ax, az, t] = AT[id], p = out(ax, az, t * D, z, x); return new V3(p.x, y, p.z); };
+  function signs() {
+    const lab = S().label, t = stations;
+    L.trail = lab({ pos: local('trail', 0, t.trail.top.y + .1, 0), size: 1.0, minPx: 11, maxPx: 46, bias: 5 }, [{ t: 'Trail Shop', c: '#5CF1FF', c2: '#0FB4F5' }]);
+    L.shop = lab({ pos: local('shop', 0, t.shop.top.y + .1, 0), size: 1.0, minPx: 11, maxPx: 46, bias: 5 }, [{ t: 'Upgrades', c: '#FFF06B', c2: '#FF9A1E' }]);
+    const G = W.GATE_BOARD, B = W.SLOT_BOARD;
+    L.gate = lab({ pos: local('gate', G.x, G.y, G.z), size: G.size, yaw: AT.gate[2] * D, valign: 'middle', bias: .25 }, ''); L.slots = lab({ pos: local('slots', B.x, B.y, B.z), size: B.size, yaw: AT.slots[2] * D, valign: 'middle', bias: .2 }, ''); L.slotPrice = lab({ pos: local('slots', B.px, B.py, B.pz), size: B.psize, yaw: AT.slots[2] * D, valign: 'middle', bias: .2 }, '');
+    L.bar = lab({ pos: new V3(AT.ring[0], 9, AT.ring[1]), size: .95, minPx: 10, maxPx: 58, bias: 3 }, ''); L.price = lab({ pos: new V3(AT.pad[0], 2.1, AT.pad[1]), size: .95, minPx: 12, maxPx: 54, bias: 2 }, '');
+    L.portal = lab({ pos: local('portal', 0, t.portal.top.y, 0), size: 1.3, minPx: 11, maxPx: 60, bias: 3, hidden: true }, [{ t: 'Rebirth', c: '#FFC2FF', c2: '#C457FF' }]); const R = W.RECORD; const rk = 1.75, ry0 = t.record.e ? (W.wallH || 9) - .4 : 8; L.record = lab({ pos: local('record', R.x * rk, ry0 + R.y * rk, R.z * rk), size: R.size * rk, yaw: AT.record[2] * D, valign: 'middle', bias: 1 }, '');
   }
-  Object.assign(W, { build, update, collide, floorAt, tallAt, near, addCollider(c) { colliders.push(c); return () => { const i = colliders.indexOf(c); if (i >= 0) colliders.splice(i, 1); }; },
-    setNest(k) { nest.free = false; nest.v = (k - nest.k) * 20; nest.k = k; applyNest(); return stations.nest.floor; }, releaseNest() { nest.free = true; },
-    setRecord(k, instant) { if (!flag) return; const h = Math.max(0, (stations.mast.top.y - 1.4) - flag.o.userData.rest.p.y); flag.to = h * Math.max(0, Math.min(1, k)); if (instant) flag.y = flag.to; },
-    setPortholes(n) { if (!ports) return; ports.to = ports.to.map((_, i) => Array.isArray(n) ? +!!n[i] : +(i < n)); if (arguments[1]) { ports.lit = ports.to.slice(); paintPorts(); } },
-    openGate(k) { if (gate) gate.forEach((o, i) => { o.quaternion.copy(o.userData.rest.q); o.rotateY((i ? 1 : -1) * k * 1.5); }); }, setGoal(g) { goal = g || null; }, startle() { hens.forEach((q, i) => { q.hop = 1 + i * .12; }); }, find, NAME });
+  W.GATE_BOARD = { x: 0, y: 7.35, z: .42, size: .68 }; W.SLOT_BOARD = { x: .72, y: 3.92, z: .42, size: .84, px: 0, py: 2.62, pz: .62, psize: .56 };   // where the blank panels are on the models
+  W.RECORD = { x: .55, y: 4.35, z: .35, size: 1.3 }   // on the sign, in its own units;
+  W.barName = i => { const b = EGG.data && EGG.data.BARS && EGG.data.BARS[i]; return b && b.name && !/hay|churn|pumpkin/i.test(EGG.data.BARS[0].key || '') ? b.name : BAR_NAME[i] + ' Bar'; };
+  function setLive(o) {
+    Object.assign(live, o || {}); if (!L.gate) return; const v = live, green = ['#7DFF3C', '#22C40A'], red = ['#FF6A5C', '#E3141E'], ok = c => v.cash >= c || typeof c === 'string';
+    L.gate.set([{ t: v.title || 'YOUR PEN', c: '#ffffff', c2: '#ffffff' }, { t: '$' + (typeof v.income === 'number' && EGG.core && EGG.core.fmtRate ? EGG.core.fmtRate(v.income) : fmt(v.income)) + '/s', c: green[0], c2: green[1] }]);
+    const full = v.slotCost === null || v.slotCost === undefined; L.slots.set([full ? [{ t: v.slots, c: '#ffffff' }] : [{ t: v.slots + ' ', c: '#ffffff' }, { t: '> ' + (v.slots + 1), c: '#C6FF5C', c2: '#5FE01E' }]]); L.slotPrice.set(full ? 'MAX' : [{ t: '$' + fmt(v.slotCost), c: '#ffffff', c2: ok(v.slotCost) ? '#ffffff' : '#FFC9C4' }]);
+    const i = v.nextBar, none = i === null || i === undefined || i < 0, b = !none && EGG.data && EGG.data.BARS && EGG.data.BARS[i] || {}, tint = BAR_TINT[i] || BAR_TINT[0]; W.price = none ? 0 : v.price !== undefined ? v.price : b.cost || 0;
+    L.bar.hidden = L.price.hidden = none; if (!none) { const gain = v.gain !== undefined ? v.gain : b.gain || 1; L.bar.set([{ t: W.barName(i), c: tint[0], c2: tint[1] }, { t: '+' + fmt(gain) + ' per lift', c: '#5CEBFF', c2: '#18B9F2', s: .72 }]); const y = ok(W.price); L.price.set([{ t: '$' + fmt(W.price), c: (y ? green : red)[0], c2: (y ? green : red)[1] }]); }
+    if (EGG.bars && EGG.bars.next) EGG.bars.next(none ? -1 : i); stations.ring.ring.k = none ? .4 : 1;
+    const best = typeof v.best === 'number' ? (EGG.core && EGG.core.fmtHeight ? EGG.core.fmtHeight(v.best) : v.best + ' m') : v.best; L.record.set(best ? [{ t: 'BEST', c: '#BFD8FF', c2: '#8FB6FF', s: .62 }, { t: best, c: '#FFE86B', c2: '#FFB300' }] : ''); L.portal.hidden = !v.portal; portalOpen(!!v.portal);
+  }
+
+  /* closed: the whirl sleeps, dark and still, and the lights on the arch are off */
+  let isOpen = null, spinV = 0; function portalOpen(on) { const p = stations.portal && stations.portal.e; if (isOpen === on || !p || !p.parts) return; isOpen = on; const w = p.parts.swirl, g = p.parts.glow; if (g) g.visible = on; if (w) w.traverse(o => { if (!o.isMesh) return; const q = o.userData.lit = o.userData.lit || o.material; o.material = on ? q : A().matVariant(p.set, { gloss: 0, color: '#3a3474' }, 'asleep'); }); }
+  let padY = 0, swirl = null, gateBack = false;
+  function update(dt, h) {
+    clock += dt; stepRings(); stepArrows(h);
+    for (const q of colossi) { q.pet.mixer.update(dt * .55); q.pet.flap && q.pet.flap(clock * .12, .16); }
+    const gl = W.labels.gate, gb = S().view && S().camera ? S().camera.position.z < AT.gate[1] : false; if (gl && gb !== gateBack) { gateBack = gb; gl.pos.copy(local('gate', gb ? -W.GATE_BOARD.x : W.GATE_BOARD.x, W.GATE_BOARD.y, gb ? -W.GATE_BOARD.z : W.GATE_BOARD.z)); gl.o.yaw = AT.gate[2] * D + (gb ? Math.PI : 0); }   // the board can be read from inside the pen too
+    const p = stations.portal; if (p.e && p.e.parts) { swirl = swirl || p.e.parts.swirl; if (swirl) { swirl.quaternion.copy(swirl.userData.rest.q); spinV += dt * (isOpen ? .7 : .04); swirl.rotateZ(-spinV); } }
+    const on = h && Math.hypot(h.x - AT.pad[0], h.z - AT.pad[1]) < 2.1, pe = stations.pad.e; padY += ((on ? -.14 : 0) - padY) * (1 - Math.exp(-dt * 16)); if (pe) pe.g.position.y = padY;
+    for (const id of ['trail', 'shop']) { const s = stations[id]; if (!s.ring) continue; const d = h ? Math.hypot(h.x - s.x, h.z - s.z) : 99; s.ring.r = 3.4 * (1 + .03 * Math.sin(clock * 2.4)); s.ring.glow = 4.8 + (d < s.r ? 1.4 : 0); }
+  }
+  Object.assign(W, { build, update, collide, floorAt, tallAt, solidAt, near, throwSpot, setLive, addCollider(c) { colliders.push(c); return () => { const i = colliders.indexOf(c); if (i >= 0) colliders.splice(i, 1); }; }, setGoal(g) { goal = g || null; }, find });
   EGG.world = W;
 })();
