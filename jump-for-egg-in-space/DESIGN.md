@@ -94,7 +94,15 @@ Reuse the rig, bone names and clip list we already have (below), so all animatio
 
 ## 5. Lifting
 
-LIFT works anywhere: tap the LIFT button, or tap the world. The weight in your hands swings up overhead with a real push from the legs and slams down: dust, small shake, number flying up ("+90"). Every tenth lift in a row is a MEGA lift with a jump and a crater ring. AUTO toggles lifting by itself (free, bought once with cash).
+**It is a BICEP CURL.** The owner: "it's not squats, it's bicep curls." No squat, no overhead press, no bar on the ground between lifts, anywhere in the game.
+
+LIFT works anywhere: tap the LIFT button, or tap the world. The hero stands tall, feet apart, palms up under the bar, elbows close to the sides. The bar hangs at the thighs, and each lift curls it in a big arc up to the shoulders:
+
+- **Normal curl, about 700 ms:** 0-90 small dip of the shoulders and a breath in; 90-330 the forearms swing the bar up, slow for the first bit, then fast, body leaning back a little against the weight, face straining; 330-430 squeeze at the top: biceps bulge big, bar trembles, **this is the hit moment** (number "+90" flies up, thump, small shake, sweat drops, ring of air); 430-700 it drops back, the arms catch it at the thighs, knees give a touch, bar and plates bounce, dust puffs off the grass.
+- Tapping fast keeps a steady rhythm and speeds it up a little; pose and rhythm never break.
+- **MEGA curl, every tenth in a row, about 1.4 s:** big wind-up swing, slow grinding curl with shaking arms and red face, explodes to the top, biceps swell cartoon-big for a moment, shockwave, crack ring in the grass, double-biceps flex and a grin.
+- Bigger weights bend the bar more, lean him further back and shake more. The biceps swell on every curl, and grow for good in 5 steps.
+- AUTO toggles curling by itself (free, bought once with cash).
 
 **12 weights**, each bigger and wilder than the last, detailed and glossy like the ones in the screenshots, heads about as tall as the hero's body from number 4 on:
 Timber, Boulder, Iron, Monster Tyre, Gold, Crystal, Magma, Thunder, Moon, Planet, Star, Black Hole. (Shown as "Timber Bar", "Boulder Bar" and so on.) The save index is the order.
@@ -254,7 +262,7 @@ Positions as in the screenshots, drawn by us, better finished than most:
 2. Scripts are classic, one IIFE each, adding one object to the global `EGG`. Load order: three, three-addons, toy-material, data, core, assets, stage, world, hero, pets-material, pets-look, finishes, pets, bars, fx, sound, sky, flight, hatch, ui, skyui, main. Nothing runs at load time; `EGG.main.boot()` starts it all.
 3. `next.html` is the new game while it is being built. `index.html` and `game.js` are the old game; leave them alone until the swap.
 4. Models face +Z in the game, stand on y = 0. One material per atlas: `toyMaterial({ map })`, atlas 1024 WebP, each file under 512 KB. Every prop is one top-level node with a clear name; moving parts are children named `<prop>__<part>` with the pivot in the right place.
-5. Hero bones: `bar, back, headTop` sockets, `bicepL/R, foreL/R` for arm growth. Clips: idle, run, jump, fall, land, lift, pump, mega, bounce, throw, watch, knockback, leanin, flinch, cheer, carry, carryrun, flex, wipe, plus `hold` (egg held in front with both hands).
+5. Hero bones: `bar, back, headTop` sockets, `bicepL/R, foreL/R` for arm growth. Clips (`lift` = one bicep curl, `pump` = fast repeat curl, `mega` = mega curl, `carry`/`carryrun` = bar hanging at the thighs): idle, run, jump, fall, land, lift, pump, mega, bounce, throw, watch, knockback, leanin, flinch, cheer, carry, carryrun, flex, wipe, plus `hold` (egg held in front with both hands).
 6. Pets: `src/pets-material.js` (`EGG.petKit`), 9-bone skeleton, 3-colour zone atlas, face sheet, add-ons. `art/blender/petkit.py` explains how to add a body.
 7. Budgets: park at most 100 draw calls and 180,000 triangles with shadows; 10 atlases; 3 MB before play can start; 10 MB in total. Quality steps for slow phones.
 8. At most 2 bright flashes a second. `prefers-reduced-motion` removes shake and hard zoom. Pause and resume safe. Touch, mouse and keyboard. Never block Esc.
