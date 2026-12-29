@@ -17,6 +17,10 @@ The gameplay is inspired by the genre of Roblox "throw" simulators (such as Thro
 
 When you've found all 78 pets, the game says so; you can keep rebirthing to grow stronger. Saves from the older 48-pet version are upgraded automatically.
 
+## Picture quality
+
+Bright, saturated colours, a gradient sky, glossy reflections, sharp sun shadows and a town of towers and rockets around the lawn, all made in code. The game draws at up to 2x resolution and lowers it by itself on slow devices, so it stays smooth.
+
 ## Files
 
 - `index.html`: the page, styles and buttons. It loads the YouTube Playables SDK first, as YouTube requires.
