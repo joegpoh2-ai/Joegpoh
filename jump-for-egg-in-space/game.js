@@ -409,8 +409,6 @@ const eggTex = canvasTex(128, 64, (c) => {
 });
 const egg = new T3.Mesh(new T3.SphereGeometry(0.9, 10, 8), new T3.MeshStandardMaterial({ map: eggTex, roughness: 0.5, flatShading: true }));
 egg.castShadow = true; scene.add(egg);
-const eggTrail = [];
-for (let i = 0; i < 10; i++) { const b = block(0.5, 0.5, 0.5, mat(i % 2 ? '#ffd23a' : '#ff8a1f', { emissive: i % 2 ? '#aa7a00' : '#aa4a00' })); b.castShadow = false; b.visible = false; scene.add(b); eggTrail.push(b); }
 
 // ---------- Pets in 3D ----------
 const petFaceCache = {};
@@ -458,20 +456,13 @@ function syncFollowers() {
     if (i >= 0) return old.splice(i, 1)[0];
     const m = makePet3D(PETS[id]);
     m.position.set(hero.position.x + (Math.random() - 0.5) * 4, 0, hero.position.z + (Math.random() - 0.5) * 4); scene.add(m);
-    return { id, m, ph: Math.random() * 6 };
+    m.scale.setScalar(0.01);
+    return { id, m, ph: Math.random() * 6, pop: 0 };
   });
   for (const f of old) scene.remove(f.m);
 }
 
 // ---------- Effects ----------
-const bits = [];
-function burst(pos, n, cols) {
-  for (let i = 0; i < n; i++) {
-    const col = cols[i % cols.length];
-    const b = block(0.35, 0.35, 0.35, mat(col, { emissive: shade(col, -0.5) }), pos.x, pos.y, pos.z, scene); b.castShadow = false;
-    bits.push({ b, v: new T3.Vector3((Math.random() - 0.5) * 16, Math.random() * 14 + 6, (Math.random() - 0.5) * 16), life: 1.4 });
-  }
-}
 function floatText(txt, worldPos, col = '#fff') {
   const v = worldPos.clone().project(camera);
   if (v.z > 1) return;
@@ -490,6 +481,243 @@ function showBanner(t, col, sub) {
 }
 let toastT = 0;
 function showToast(msg, ms = 2600) { const el = $('toast'); el.textContent = msg; el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms); }
+
+// ---------- VFX ----------
+// Glow texture shared by sprites (sun, egg, pads, hatch rays).
+const glowTex = canvasTex(64, 64, (c) => {
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+});
+const raysTex = canvasTex(256, 256, (c) => {
+  c.translate(128, 128);
+  for (let i = 0; i < 16; i++) {
+    c.rotate(Math.PI / 8);
+    const g = c.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(-4, 0); c.lineTo(-(i % 2 ? 10 : 18), 128); c.lineTo(i % 2 ? 10 : 18, 128); c.lineTo(4, 0); c.fill();
+  }
+});
+const beamTex = canvasTex(4, 128, (c) => {
+  const g = c.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.7, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,1)');
+  c.fillStyle = g; c.fillRect(0, 0, 4, 128);
+});
+function glow(col, size, opacity = 1) {
+  const s = new T3.Sprite(new T3.SpriteMaterial({ map: glowTex, color: col, blending: T3.AdditiveBlending, transparent: true, depthWrite: false, opacity }));
+  s.scale.setScalar(size); return s;
+}
+// GPU particle system: one draw call, soft round points.
+function makeParticles(max, additive) {
+  const geo = new T3.BufferGeometry();
+  const pos = new Float32Array(max * 3), col = new Float32Array(max * 3), size = new Float32Array(max), alpha = new Float32Array(max);
+  geo.setAttribute('position', new T3.BufferAttribute(pos, 3).setUsage(T3.DynamicDrawUsage));
+  geo.setAttribute('pcolor', new T3.BufferAttribute(col, 3).setUsage(T3.DynamicDrawUsage));
+  geo.setAttribute('psize', new T3.BufferAttribute(size, 1).setUsage(T3.DynamicDrawUsage));
+  geo.setAttribute('palpha', new T3.BufferAttribute(alpha, 1).setUsage(T3.DynamicDrawUsage));
+  const m = new T3.ShaderMaterial({
+    uniforms: { uScale: { value: 400 } },
+    vertexShader: 'attribute vec3 pcolor; attribute float psize; attribute float palpha; uniform float uScale; varying vec3 vC; varying float vA;' +
+      'void main(){ vC = pcolor; vA = palpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = psize * uScale / max(0.1, -mv.z); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'varying vec3 vC; varying float vA; void main(){ float r = length(gl_PointCoord - 0.5); if (r > 0.5) discard;' +
+      (additive === true ? 'float a = pow(1.0 - r * 2.0, 1.6); gl_FragColor = vec4(vC * (1.0 + (1.0 - r * 2.0)), vA * a);'
+        : additive === 'pop' ? 'vec3 c = r > 0.4 ? vC * 0.45 : mix(vec3(1.0), vC, smoothstep(0.0, 0.22, length(gl_PointCoord - vec2(0.38)))); gl_FragColor = vec4(c, vA);'
+        : 'float a = smoothstep(0.5, 0.3, r); gl_FragColor = vec4(vC, vA * a);') + '}',
+    transparent: true, depthWrite: additive === 'pop', blending: additive === true ? T3.AdditiveBlending : T3.NormalBlending,
+  });
+  const pts = new T3.Points(geo, m); pts.frustumCulled = false; scene.add(pts);
+  const P = Array.from({ length: max }, () => ({ life: 0 }));
+  return { geo, m, pos, col, size, alpha, P, max, next: 0 };
+}
+const sparks = makeParticles(1400, true), dust = makeParticles(300, false), pops = makeParticles(500, 'pop');
+const tmpC = new T3.Color();
+// o: {x,y,z, vx,vy,vz, life, size, size1, color, g (gravity), drag, home (Vector3 to fly to), spin}
+function emit(sys, o) {
+  const i = sys.next; sys.next = (i + 1) % sys.max;
+  const p = sys.P[i];
+  p.x = o.x; p.y = o.y; p.z = o.z; p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0;
+  p.life = p.max = o.life || 1; p.s0 = o.size || 0.5; p.s1 = o.size1 ?? p.s0 * 0.2; p.g = o.g || 0; p.drag = o.drag || 0; p.home = o.home || null; p.a = o.alpha ?? 1;
+  tmpC.set(o.color || '#ffffff'); sys.col[i * 3] = tmpC.r; sys.col[i * 3 + 1] = tmpC.g; sys.col[i * 3 + 2] = tmpC.b;
+}
+function stepParticles(sys, dt) {
+  for (let i = 0; i < sys.max; i++) {
+    const p = sys.P[i];
+    if (p.life <= 0) { sys.alpha[i] = 0; continue; }
+    p.life -= dt;
+    if (p.home) {
+      const dx = p.home.x - p.x, dy = p.home.y - p.y, dz = p.home.z - p.z, d = Math.hypot(dx, dy, dz);
+      const k = 14 * dt; p.vx += (dx / d * 22 - p.vx) * k; p.vy += (dy / d * 22 - p.vy) * k; p.vz += (dz / d * 22 - p.vz) * k;
+      if (d < 0.8) p.life = 0;
+    }
+    p.vy -= p.g * dt;
+    if (p.drag) { const f = Math.exp(-p.drag * dt); p.vx *= f; p.vy *= f; p.vz *= f; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (p.g && p.y < 0.05) { p.y = 0.05; p.vy *= -0.4; p.vx *= 0.7; p.vz *= 0.7; }
+    const t = 1 - p.life / p.max;
+    sys.pos[i * 3] = p.x; sys.pos[i * 3 + 1] = p.y; sys.pos[i * 3 + 2] = p.z;
+    sys.size[i] = p.s0 + (p.s1 - p.s0) * t;
+    sys.alpha[i] = p.life > 0 ? p.a * Math.min(1, t * 10) * Math.min(1, p.life / p.max * 3) : 0;
+  }
+  const a = sys.geo.attributes;
+  a.position.needsUpdate = a.pcolor.needsUpdate = a.psize.needsUpdate = a.palpha.needsUpdate = true;
+}
+const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
+function sparkBurst(pos, n, cols, speed = 12, opts = {}) {
+  for (let i = 0; i < n; i++) {
+    const v = new T3.Vector3().randomDirection().multiplyScalar(speed * (0.4 + Math.random() * 0.6));
+    if (opts.up) v.y = Math.abs(v.y) * 1.4;
+    emit(opts.sys || sparks, { x: pos.x, y: pos.y, z: pos.z, vx: v.x, vy: v.y, vz: v.z, life: (opts.life || 0.9) * (0.6 + Math.random() * 0.6), size: opts.size || 0.7, size1: 0, color: cols[i % cols.length], g: opts.g ?? 10, drag: opts.drag ?? 2.5 });
+  }
+}
+function dustPuff(pos, n, spread = 1, col = '#f4f8e8') {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = (2 + Math.random() * 3) * spread;
+    emit(dust, { x: pos.x + Math.cos(a) * 0.3, y: 0.3, z: pos.z + Math.sin(a) * 0.3, vx: Math.cos(a) * s, vy: 1 + Math.random() * 2, vz: Math.sin(a) * s, life: 0.6 + Math.random() * 0.4, size: 0.9 * spread, size1: 2 * spread, color: col, drag: 4, alpha: 0.75 });
+  }
+}
+// Cube debris: one instanced mesh.
+const DEB_MAX = 220;
+const debris = new T3.InstancedMesh(BOXG, new T3.MeshStandardMaterial({ roughness: 0.4, emissive: '#222222' }), DEB_MAX);
+debris.instanceMatrix.setUsage(T3.DynamicDrawUsage); debris.castShadow = true; debris.frustumCulled = false; scene.add(debris);
+const DEB = Array.from({ length: DEB_MAX }, () => ({ life: 0, p: new T3.Vector3(), v: new T3.Vector3(), r: new T3.Euler(), s: 0.4 }));
+let debNext = 0;
+const _m4 = new T3.Matrix4(), _q = new T3.Quaternion(), _s = new T3.Vector3();
+for (let i = 0; i < DEB_MAX; i++) { debris.setMatrixAt(i, _m4.makeScale(0, 0, 0)); debris.setColorAt(i, tmpC.set('#ffffff')); }
+function debrisBurst(pos, n, cols, speed = 14, size = 0.4) {
+  for (let i = 0; i < n; i++) {
+    const d = DEB[debNext]; debris.setColorAt(debNext, tmpC.set(cols[i % cols.length])); debNext = (debNext + 1) % DEB_MAX;
+    d.p.copy(pos); d.v.set(rnd(1), 0.6 + Math.random(), rnd(1)).normalize().multiplyScalar(speed * (0.5 + Math.random() * 0.5));
+    d.r.set(Math.random() * 6, Math.random() * 6, 0); d.life = 1.6 + Math.random() * 0.6; d.s = size * (0.6 + Math.random() * 0.8);
+  }
+  debris.instanceColor.needsUpdate = true;
+}
+function stepDebris(dt) {
+  for (let i = 0; i < DEB_MAX; i++) {
+    const d = DEB[i];
+    if (d.life <= 0) continue;
+    d.life -= dt; d.v.y -= 32 * dt; d.p.addScaledVector(d.v, dt);
+    if (d.p.y < d.s / 2) { d.p.y = d.s / 2; d.v.y *= -0.35; d.v.x *= 0.6; d.v.z *= 0.6; } else { d.r.x += dt * 6; d.r.y += dt * 4; }
+    const sc = d.life > 0 ? d.s * Math.min(1, d.life * 2) : 0;
+    debris.setMatrixAt(i, _m4.compose(d.p, _q.setFromEuler(d.r), _s.setScalar(sc)));
+  }
+  debris.instanceMatrix.needsUpdate = true;
+}
+// Shockwave rings.
+const ringGeo = new T3.RingGeometry(0.82, 1, 48);
+const RINGS = Array.from({ length: 8 }, () => {
+  const m = new T3.Mesh(ringGeo, new T3.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide }));
+  m.visible = false; scene.add(m); return { m, t: 1, dur: 1, r: 1, face: false };
+});
+let ringNext = 0;
+function shock(pos, col, r = 8, dur = 0.6, face = false) {
+  const R = RINGS[ringNext]; ringNext = (ringNext + 1) % RINGS.length;
+  R.m.position.copy(pos); R.m.material.color.set(col); R.t = 0; R.dur = dur; R.r = r; R.face = face; R.m.visible = true;
+  if (!face) R.m.rotation.set(-Math.PI / 2, 0, 0);
+}
+function stepRings(dt) {
+  for (const R of RINGS) {
+    if (!R.m.visible) continue;
+    R.t += dt / R.dur;
+    if (R.t >= 1) { R.m.visible = false; continue; }
+    const e = 1 - (1 - R.t) ** 3;
+    R.m.scale.setScalar(0.5 + e * R.r);
+    R.m.material.opacity = (1 - R.t) * 0.9;
+    if (R.face) R.m.quaternion.copy(camera.quaternion);
+  }
+}
+// Speed lines while the egg flies.
+const LINES = 46;
+const lineGeo = new T3.BufferGeometry(); lineGeo.setAttribute('position', new T3.BufferAttribute(new Float32Array(LINES * 6), 3).setUsage(T3.DynamicDrawUsage));
+const speedLines = new T3.LineSegments(lineGeo, new T3.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false }));
+speedLines.frustumCulled = false; scene.add(speedLines);
+const lineSeeds = Array.from({ length: LINES }, () => ({ a: Math.random() * Math.PI * 2, r: 3 + Math.random() * 9, y: rnd(20), len: 2 + Math.random() * 5 }));
+function stepSpeedLines(dt, on, dir, speed) {
+  const mt = speedLines.material;
+  mt.opacity += ((on ? Math.min(0.7, speed) : 0) - mt.opacity) * damp(6, dt);
+  speedLines.visible = mt.opacity > 0.01;
+  if (!speedLines.visible) return;
+  const a = lineGeo.attributes.position.array;
+  lineSeeds.forEach((s, i) => {
+    s.y -= dir * dt * 90 * (0.6 + speed);
+    if (s.y < -22) s.y += 44; if (s.y > 22) s.y -= 44;
+    const x = egg.position.x + Math.cos(s.a) * s.r, z = egg.position.z + Math.sin(s.a) * s.r, y = egg.position.y + s.y, l = s.len * (1 + speed * 2) * dir;
+    a.set([x, y, z, x, y + l, z], i * 6);
+  });
+  lineGeo.attributes.position.needsUpdate = true;
+}
+// Hatch beam and rays, coloured by rarity.
+const hatchBeam = new T3.Mesh(new T3.CylinderGeometry(1.6, 2.6, 70, 24, 1, true), new T3.MeshBasicMaterial({ map: beamTex, color: '#ffffff', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide }));
+hatchBeam.position.set(LAUNCH.x, 35, LAUNCH.z); hatchBeam.visible = false; scene.add(hatchBeam);
+const hatchRays = new T3.Sprite(new T3.SpriteMaterial({ map: raysTex, color: '#ffffff', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false }));
+hatchRays.position.set(LAUNCH.x, 2.4, LAUNCH.z); hatchRays.scale.setScalar(12); scene.add(hatchRays);
+let beamLevel = 0, beamWant = 0;
+function stepHatchFx(dt) {
+  beamLevel += (beamWant - beamLevel) * damp(beamWant > beamLevel ? 6 : 2.5, dt);
+  hatchBeam.visible = hatchRays.visible = beamLevel > 0.01;
+  hatchBeam.material.opacity = beamLevel * 0.32; hatchBeam.rotation.y += dt;
+  const pulse = 1 + Math.sin(time * 6) * 0.06; hatchBeam.scale.set(pulse, 1, pulse);
+  hatchRays.material.opacity = beamLevel * 0.9; hatchRays.material.rotation += dt * 0.6;
+  if (beamLevel > 0.3 && Math.random() < dt * 40) {
+    emit(sparks, { x: LAUNCH.x + rnd(2.5), y: 1 + Math.random() * 2, z: LAUNCH.z + rnd(2.5), vy: 6 + Math.random() * 8, life: 1.4, size: 0.6, size1: 0, color: hatchBeam.material.color.getHexString ? '#' + hatchBeam.material.color.getHexString() : '#fff', drag: 0.5 });
+  }
+}
+// Glows on the world.
+const sunGlow = glow('#fff2a0', 70, 0.8); sunGlow.position.copy(sunBlock.position); scene.add(sunGlow);
+const eggGlow = glow('#ffe7a0', 4.5, 0.7); scene.add(eggGlow);
+const liftGlow = glow('#ffe04a', 10, 0.35); liftGlow.position.copy(LIFT_PAD).setY(0.6); scene.add(liftGlow);
+const padGlow = glow('#ffb52e', 11, 0.45); padGlow.position.copy(LAUNCH).setY(1.2); scene.add(padGlow);
+moon.add(glow('#c8c8ff', 40, 0.35));
+// Camera shake.
+let shake = 0;
+const addShake = v => { shake = Math.max(shake, v); };
+function flashScreen(col = '#ffffff', a = 0.9) {
+  const fl = $('flash'); fl.style.background = col; fl.style.transition = 'none'; fl.style.opacity = String(a); void fl.offsetWidth; fl.style.transition = 'opacity .55s'; fl.style.opacity = '0';
+}
+const RAR_FX = [['#bfe3ff', '#ffffff'], ['#4fa8ff', '#9fd0ff', '#ffffff'], ['#c46bff', '#ff7ae0', '#ffffff'], ['#ffd23a', '#ff9d00', '#fff4b0', '#ffffff']];
+let ambientT = 0, stepT = 0, wasAir = false;
+function stepAmbient(dt, moving) {
+  ambientT += dt;
+  // Rising motes on the pads and the shop mat.
+  if (Math.random() < dt * 14) { const a = Math.random() * Math.PI * 2, r = Math.random() * 3.3; emit(sparks, { x: LIFT_PAD.x + Math.cos(a) * r, y: 0.4, z: LIFT_PAD.z + Math.sin(a) * r, vy: 2 + Math.random() * 3, life: 1.6, size: 0.45, size1: 0, color: '#ffe04a' }); }
+  if (Math.random() < dt * 18) { const a = Math.random() * Math.PI * 2, r = Math.random() * 2.6; emit(sparks, { x: LAUNCH.x + Math.cos(a) * r, y: 1, z: LAUNCH.z + Math.sin(a) * r, vy: 4 + Math.random() * 6, life: 2, size: 0.5, size1: 0, color: Math.random() < 0.5 ? '#ffd23a' : '#ff8a1f' }); }
+  if (Math.random() < dt * 6) { const a = Math.random() * Math.PI * 2, r = Math.random() * 2.2; emit(sparks, { x: SHOP.x + Math.cos(a) * r, y: 0.3, z: SHOP.z + 3.8 + Math.sin(a) * r, vy: 1.5 + Math.random() * 2, life: 1.4, size: 0.4, size1: 0, color: '#7cea5c' }); }
+  // Floating sparkles around the player.
+  if (Math.random() < dt * 5) emit(sparks, { x: hero.position.x + rnd(22), y: 1 + Math.random() * 8, z: hero.position.z + rnd(22), vx: rnd(0.4), vy: 0.3, vz: rnd(0.4), life: 3.5, size: 0.3, size1: 0.3, color: '#fffbe0', alpha: 0.8 });
+  // Footstep dust and landing puff.
+  const air = hero.position.y > 0.05;
+  if (moving && !air) { stepT -= dt; if (stepT <= 0) { stepT = 0.14; dustPuff(hero.position, 2, 0.5); } }
+  if (wasAir && !air) { dustPuff(hero.position, 12, 0.9); shock(tmpV.copy(hero.position).setY(0.1), '#ffffff', 3, 0.35); }
+  wasAir = air;
+  // Pets: rarity sparkles and a coin stream to the player.
+  followers.forEach((f, i) => {
+    const p = PETS[f.id];
+    if (p.r >= 2 && Math.random() < dt * (p.r === 3 ? 10 : 4)) emit(sparks, { x: f.m.position.x + rnd(0.8), y: f.m.position.y + 0.5 + Math.random(), z: f.m.position.z + rnd(0.8), vy: 1.5, life: 0.9, size: 0.45, size1: 0, color: RAR[p.r].c });
+    f.coinT = (f.coinT ?? i * 0.4) - dt;
+    if (f.coinT <= 0) {
+      f.coinT = 2.4 + Math.random() * 0.6;
+      emit(pops, { x: f.m.position.x, y: f.m.position.y + 1.2, z: f.m.position.z, vx: rnd(3), vy: 8, vz: rnd(3), life: 1.6, size: 0.7, size1: 0.5, color: '#ffc21a', home: heroChest });
+    }
+  });
+}
+const heroChest = new T3.Vector3();
+function updateVfx(dt, moving, flying) {
+  heroChest.set(hero.position.x, hero.position.y + 3, hero.position.z);
+  stepAmbient(dt, moving);
+  // Egg trail and glow.
+  if (flying && T.ph !== 'peak') {
+    const n = Math.ceil(dt * 120), cols = T.grade === 2 ? ['#ff5d5d', '#ffb52e', '#ffe04a', '#7cea5c', '#4fc3ff', '#b04aff'] : ['#ffe04a', '#ff8a1f', '#fff4b0'];
+    for (let i = 0; i < n; i++) emit(sparks, { x: egg.position.x + rnd(0.4), y: egg.position.y + rnd(0.4), z: egg.position.z + rnd(0.4), vx: rnd(1.5), vy: T.ph === 'up' ? -4 : 4, vz: rnd(1.5), life: 0.7, size: 1.3, size1: 0, color: cols[(Math.random() * cols.length) | 0], drag: 1 });
+  }
+  eggGlow.position.copy(egg.position); eggGlow.visible = egg.visible;
+  eggGlow.scale.setScalar((flying ? 6 : 3.6) + Math.sin(time * 5) * 0.4);
+  padGlow.material.opacity = 0.35 + Math.sin(time * 3) * 0.12;
+  liftGlow.material.opacity = 0.25 + Math.sin(time * 2.4 + 1) * 0.1;
+  const speed = flying ? (T.ph === 'up' ? clamp(1 - T.t / T.d, 0, 1) * 1.2 : T.ph === 'down' ? clamp(T.t / 1.3, 0, 1) : 0) * T.fast : 0;
+  stepSpeedLines(dt, flying && T.ph !== 'peak', T && T.ph === 'down' ? -1 : 1, speed);
+  $('vignette').style.opacity = String(flying ? 0.5 + speed * 0.5 : 0);
+  const fovBase = W / H < 0.75 ? 72 : 60, fov = fovBase + speed * 12;
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * damp(6, dt); camera.updateProjectionMatrix(); }
+  stepParticles(sparks, dt); stepParticles(dust, dt); stepParticles(pops, dt); stepDebris(dt); stepRings(dt); stepHatchFx(dt);
+  shake *= Math.exp(-5 * dt);
+}
 
 // ---------- Input ----------
 const keys = {};
@@ -576,7 +804,7 @@ function lockAim() {
   else { mult = 0.55 + 0.45 * q / 0.7; grade = 0; showBanner('OK', '#ffffff', 'Stop at the top for PERFECT'); }
   $('meter').classList.remove('on');
   const h = Math.max(1, Math.round(predH() * mult * (0.95 + Math.random() * 0.1)));
-  T = { ph: 'raise', t: 0, h, z: zoneOf(h), d: 1.6 + 0.4 * lg(h), fast: 1, alt: 0 };
+  T = { ph: 'raise', t: 0, h, z: zoneOf(h), d: 1.6 + 0.4 * lg(h), fast: 1, alt: 0, grade };
   sfx.throw(grade);
   updateButtons();
 }
@@ -585,9 +813,24 @@ function phaseLen() { return T.ph === 'up' ? T.d : (PHASE_LEN[T.ph] || Infinity)
 function nextPhase() {
   const order = ['raise', 'up', 'peak', 'down', 'hatch', 'card'];
   T.ph = order[order.indexOf(T.ph) + 1]; T.t = 0;
-  if (T.ph === 'up') $('alt').style.display = 'block';
-  if (T.ph === 'peak') { showBanner(ZONES[T.z].n.toUpperCase() + '!', '#ffffff', fmtM(T.h)); tone(880, 0.2, 'triangle', 0.06); }
-  if (T.ph === 'hatch') { sfx.land(); $('alt').style.display = 'none'; }
+  if (T.ph === 'up') {
+    $('alt').style.display = 'block';
+    const base = tmpV.copy(LAUNCH).setY(1);
+    shock(base, T.grade === 2 ? '#ffe04a' : '#ff8a1f', 14, 0.7); shock(base, '#ffffff', 8, 0.45);
+    debrisBurst(base, 24, ['#3a3f4b', '#ffd23a', '#5cc449'], 16, 0.4); dustPuff(LAUNCH, 18, 1.6);
+    sparkBurst(base, T.grade === 2 ? 90 : 40, T.grade === 2 ? ['#ffe04a', '#ffffff', '#ff8a1f'] : ['#ffb52e', '#ffffff'], 16, { up: true });
+    addShake(T.grade === 2 ? 0.9 : 0.5); flashScreen('#fff4c0', T.grade === 2 ? 0.6 : 0.3);
+  }
+  if (T.ph === 'peak') {
+    showBanner(ZONES[T.z].n.toUpperCase() + '!', '#ffffff', fmtM(T.h)); tone(880, 0.2, 'triangle', 0.06);
+    sparkBurst(egg.position, 70, ['#ffffff', '#ffe04a', '#7af0ff', '#ff7ae0'], 18, { g: 0, drag: 2, size: 1, life: 1.2 });
+    shock(egg.position, '#ffffff', 10, 0.7, true);
+  }
+  if (T.ph === 'hatch') {
+    sfx.land(); $('alt').style.display = 'none';
+    shock(tmpV.copy(LAUNCH).setY(1), '#ffffff', 12, 0.6); dustPuff(LAUNCH, 24, 1.8); debrisBurst(tmpV.copy(LAUNCH).setY(1.5), 16, ['#3a3f4b', '#ffd23a'], 12, 0.35);
+    addShake(0.7);
+  }
   if (T.ph === 'card') finishThrow();
 }
 function finishThrow() {
@@ -598,8 +841,15 @@ function finishThrow() {
   const bonus = isNew ? p.inc * coinMult() * 30 : 0; // pet index bonus: 30 seconds of that pet's earnings
   S.coins += bonus;
   sfx.hatch(p.r);
-  burst(egg.position, p.r >= 2 ? 50 : 24, ['#ffc83d', '#ff5d3a', '#7af0ff', '#b04aff', '#7cea5c']);
-  const fl = $('flash'); fl.style.transition = 'none'; fl.style.opacity = '0.9'; void fl.offsetWidth; fl.style.transition = 'opacity .5s'; fl.style.opacity = '0';
+  const fx = RAR_FX[p.r];
+  debrisBurst(egg.position, 26 + p.r * 14, ['#fff6d6', '#ff6ac1', '#4fc3ff', '#7cea5c'], 13, 0.45);
+  sparkBurst(egg.position, 60 + p.r * 50, fx, 14 + p.r * 4, { size: 0.9, life: 1.2 });
+  sparkBurst(egg.position, 40 + p.r * 20, ['#ff5d5d', '#ffd23a', '#7cea5c', '#4fc3ff', '#b04aff'], 16, { up: true, size: 0.7, life: 1.8, g: 16, sys: pops });
+  shock(tmpV.copy(egg.position).setY(0.2), fx[0], 10 + p.r * 5, 0.8);
+  shock(egg.position, fx[0], 6 + p.r * 3, 0.6, true);
+  hatchBeam.material.color.set(fx[0]); hatchRays.material.color.set(fx[0]); beamWant = 1;
+  flashScreen(p.r >= 2 ? fx[0] : '#ffffff', p.r >= 2 ? 0.85 : 0.7);
+  addShake(0.25 + p.r * 0.2);
   const f = followers.find(x => x.id === p.id); if (f) f.m.position.set(LAUNCH.x, 1, LAUNCH.z); // the new pet pops out of the egg
   saveGame();
   if (S.best > oldBest && YT) ytCall(() => YT.engagement.sendScore({ value: Math.floor(S.best) }).catch(() => {}));
@@ -615,6 +865,10 @@ function lift() {
   liftAnim = 0.0001;
   sfx.lift();
   floatText('+' + fmt(g), hero.position.clone().add(new T3.Vector3(0, 6.5, 0)));
+  const onLift = onPad(LIFT_PAD, 3.8), tier = DB[S.up.db][2];
+  tmpV.set(0, 4.5, 1.2); hero.localToWorld(tmpV);
+  sparkBurst(tmpV, onLift ? 16 : 9, [tier, '#ffe04a', '#ffffff'], 10, { size: 0.75, life: 0.7, g: 18, sys: pops });
+  if (onLift) shock(tmpV.copy(hero.position).setY(0.35), '#ffe04a', 4.5, 0.4);
   saveSoon();
 }
 function canBuy(k) { const l = S.up[k]; return l < UP[k].max && S.coins >= UP[k].cost(l); }
@@ -622,6 +876,7 @@ function buy(k) {
   if (!canBuy(k)) { sfx.no(); return; }
   S.coins -= UP[k].cost(S.up[k]); S.up[k]++;
   refreshTeam(); sfx.buy(); saveGame(); applyBarbellColor();
+  sparkBurst(heroChest, 30, ['#7cea5c', '#ffe04a', '#4fc3ff'], 12, { up: true, size: 0.7, g: 18, sys: pops }); shock(tmpV.copy(hero.position).setY(0.3), '#7cea5c', 6, 0.6);
   renderSheet(); updateButtons(); updateHud();
 }
 function applyBarbellColor() { barMat.color.set(DB[S.up.db][2]); rackPlates.forEach((p, i) => { p.material = mat(DB[Math.min(i, S.up.db)][2]); }); }
@@ -733,7 +988,7 @@ function showCard(p, isNew, bonus, newBest) {
 }
 function collect() {
   if (!cardOpen) return;
-  cardOpen = false; $('cardwrap').classList.remove('on');
+  cardOpen = false; $('cardwrap').classList.remove('on'); beamWant = 0;
   T = null; updateButtons(); updateHud();
   if (S.dex.length === PETS.length && !S.done) {
     S.done = true; saveGame();
@@ -750,6 +1005,8 @@ function resize() {
   camera.aspect = W / H;
   camera.fov = W / H < 0.75 ? 72 : 60;
   camera.updateProjectionMatrix();
+  const ps = H * renderer.getPixelRatio() / (2 * Math.tan(T3.MathUtils.degToRad(camera.fov) / 2));
+  sparks.m.uniforms.uScale.value = dust.m.uniforms.uScale.value = pops.m.uniforms.uScale.value = ps;
   $('toast').style.top = $('hud').offsetHeight + 10 + 'px';
 }
 function update(dt) {
@@ -828,6 +1085,7 @@ function update(dt) {
     const ud = f.m.userData, hop = moving ? Math.abs(Math.sin(time * 9 + f.ph)) * 0.9 : Math.abs(Math.sin(time * 2.5 + f.ph)) * 0.2;
     f.m.position.y = (ud.flies ? 1.6 + Math.sin(time * 3 + f.ph) * 0.3 : 0) + hop;
     f.m.rotation.y = moving ? facing : Math.atan2(hero.position.x - f.m.position.x, hero.position.z - f.m.position.z);
+    if (f.pop < 1) { f.pop = Math.min(1, f.pop + dt * 2.5); const k = f.pop, e = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2; f.m.scale.setScalar(Math.max(0.01, e)); }
     ud.wings.forEach((w, j) => { w.rotation.z = Math.sin(time * 14 + f.ph) * 0.6 * (j ? -1 : 1); });
   });
 
@@ -849,9 +1107,7 @@ function update(dt) {
     egg.position.set(LAUNCH.x, y, LAUNCH.z);
     egg.rotation.x += dt * (T.ph === 'peak' ? 2 : 9); egg.rotation.z += dt * 4;
     $('alt').textContent = fmtM(T.alt);
-    eggTrail.forEach((b, i) => { b.visible = T.ph !== 'peak'; b.position.set(egg.position.x + Math.sin(time * 20 + i) * 0.25, egg.position.y + (T.ph === 'up' ? -1 : 1) * (1 + i * 0.7), egg.position.z); b.scale.setScalar(Math.max(0.1, 0.55 - i * 0.05)); });
   } else {
-    eggTrail.forEach(b => { b.visible = false; });
     if (raising) { hero.updateMatrixWorld(true); tmpV.set(0, -2.35, 0); armR.localToWorld(tmpV); egg.position.copy(tmpV); egg.rotation.set(0, 0, 0); egg.scale.set(0.75, 0.95, 0.75); }
     else if (T && T.ph === 'hatch') { const p = T.t / 1.4; egg.position.set(LAUNCH.x, 1.9, LAUNCH.z); egg.rotation.set(0, 0, Math.sin(T.t * 30) * 0.3 * p); egg.scale.set(0.9 + p * 0.3, 1.15 + p * 0.3, 0.9 + p * 0.3); }
     else { egg.position.set(LAUNCH.x, 1.9 + Math.sin(time * 2.5) * 0.15, LAUNCH.z); egg.rotation.set(0, egg.rotation.y + dt, 0); egg.scale.set(0.9, 1.15, 0.9); }
@@ -859,10 +1115,7 @@ function update(dt) {
   }
   lpRing.rotation.z += dt * 0.8; beam.material.opacity = 0.12 + Math.sin(time * 3) * 0.05;
   plane.position.x = LAUNCH.x + ((time * 6) % 80) - 40; sat.rotation.y += dt * 0.3; moon.rotation.y += dt * 0.05; galaxy.rotation.y += dt * 0.08;
-  for (let i = bits.length - 1; i >= 0; i--) {
-    const b = bits[i]; b.life -= dt; b.v.y -= 30 * dt; b.b.position.addScaledVector(b.v, dt); b.b.rotation.x += dt * 5;
-    if (b.life <= 0 || b.b.position.y < 0) { scene.remove(b.b); bits.splice(i, 1); }
-  }
+  updateVfx(dt, moving, flying);
 
   // Camera: third person on the player, or chase the egg while it flies
   if (flying) focusV.copy(egg.position); else focusV.set(hero.position.x, hero.position.y + 3, hero.position.z);
@@ -871,6 +1124,7 @@ function update(dt) {
   camPos.set(Math.sin(camState.yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist, Math.cos(camState.yaw) * Math.cos(pitch) * dist).add(camTarget);
   if (!flying) camPos.y = Math.max(1, camPos.y);
   camera.position.copy(camPos); camera.lookAt(camTarget);
+  if (shake > 0.01) { camera.position.x += rnd(shake); camera.position.y += rnd(shake); camera.position.z += rnd(shake * 0.5); }
   // Sky colour and stars by height
   const camL = Math.max(0, (camera.position.y - 6) / 42);
   const Ls = ZONES.map(z => lg(z.h)); let zi = 0; while (zi < Ls.length - 1 && camL >= Ls[zi + 1]) zi++;
