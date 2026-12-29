@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Jump for Egg in Space</title>
-<meta name="claude:search" content="A blocky, simulator-style tap game. You lift a barbell to build strength, time a power meter to throw an egg from a studded block backyard up into deep space, and hatch the blocky pet it brings back. Pets in your pen earn coins for upgrades. A bright clicker and incremental game built for YouTube Playables.">
+<meta name="claude:search" content="A 3D Roblox-style simulator game. Walk a blocky avatar around a studded 3D world, lift a barbell to build strength, then stand on the launch pad and time a power meter to throw an egg up through the clouds into space. The egg hatches a pet that follows you and earns coins for upgrades. A 3D clicker and incremental game built for YouTube Playables.">
 <!-- The YouTube Playables SDK must load before any game code. Outside YouTube it does nothing. -->
 <script src="https://www.youtube.com/game_api/v1"></script>
 <style>
 :root{--line:#111}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;overflow:hidden;background:#140b3d}
-body{font:800 16px/1.2 "Arial Black","Arial Rounded MT Bold",ui-rounded,system-ui,sans-serif;color:#1b1b2b;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
-canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+html,body{margin:0;height:100%;overflow:hidden;background:#6fd0ff}
+body{font:800 16px/1.2 "Arial Black","Arial Rounded MT Bold",ui-rounded,system-ui,sans-serif;color:#1b1b2b;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .ol{color:#fff;text-shadow:-2px -2px 0 var(--line),2px -2px 0 var(--line),-2px 2px 0 var(--line),2px 2px 0 var(--line),0 3px 0 var(--line)}
-button{font:inherit;cursor:pointer;color:#fff;min-height:44px;padding:4px 8px}
+button{font:inherit;cursor:pointer;color:#fff;min-height:44px;padding:4px 8px;touch-action:manipulation}
 button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button:disabled{filter:grayscale(.85) brightness(.85);cursor:default}
 .chunk{border:3px solid var(--line);border-radius:14px;box-shadow:inset 0 -6px 0 rgba(0,0,0,.22),inset 0 4px 0 rgba(255,255,255,.4),0 4px 0 var(--line)}
@@ -24,33 +24,51 @@ button:disabled{filter:grayscale(.85) brightness(.85);cursor:default}
 .blue{background:linear-gradient(#63c3ff,#2c6fe0)}
 .purple{background:linear-gradient(#c98bff,#7a3be0)}
 .red{background:linear-gradient(#ff7a6a,#e0302a)}
+.gray{background:linear-gradient(#9aa3b5,#5b6276)}
 #hud{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 8px) 10px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
 .stats{display:grid;gap:6px}
 .stat{display:flex;align-items:center;gap:6px;background:linear-gradient(#3d4260,#23263a);border:3px solid var(--line);border-radius:12px;padding:2px 10px 2px 3px;white-space:nowrap}
 .stat b{font-size:18px}
-.stat small{font-size:12px;opacity:.95}
+.stat small{font-size:12px}
 .ico{width:26px;height:26px;flex:none;display:block}
 .right{display:grid;gap:6px;justify-items:end;text-align:right}
 .best{font-size:15px}
 #goal{background:rgba(17,17,17,.55);border-radius:10px;padding:4px 8px;font-size:12px;display:grid;gap:4px;max-width:46vw}
-#goal .track{height:10px;border-radius:6px;background:#2b2f45;border:2px solid var(--line);overflow:hidden}
-#goal .fill{height:100%;background:linear-gradient(#7cea5c,#2aa52a);width:0}
-#side{position:fixed;left:calc(env(safe-area-inset-left) + 8px);top:50%;transform:translateY(-60%);display:grid;gap:10px}
-.sbtn{width:66px;height:66px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:13px;position:relative}
-.sbtn svg{width:34px;height:34px}
+#goal .track{height:10px;border-radius:6px;background:#2b2f45;border:2px solid var(--line);overflow:hidden;display:block}
+#goal .fill{height:100%;background:linear-gradient(#7cea5c,#2aa52a);width:0;display:block}
+#side{position:fixed;left:calc(env(safe-area-inset-left) + 8px);top:50%;transform:translateY(-70%);display:grid;gap:10px}
+.sbtn{width:62px;height:62px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12px;position:relative}
+.sbtn svg{width:32px;height:32px}
 .dot{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;border-radius:11px;background:#ff3030;border:3px solid var(--line);font-size:11px;line-height:16px;display:none;font-style:normal}
 .dot.on{display:block}
-#bar{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;padding:0 10px calc(env(safe-area-inset-bottom) + 12px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-.big{min-height:74px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05}
-.big span{font-size:26px;letter-spacing:.5px}
-.big small{font-size:12px;margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#joy{position:fixed;left:calc(env(safe-area-inset-left) + 18px);bottom:calc(env(safe-area-inset-bottom) + 18px);width:130px;height:130px;border-radius:50%;background:rgba(17,17,17,.28);border:3px solid rgba(255,255,255,.55);touch-action:none}
+#knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(255,255,255,.85);border:3px solid var(--line)}
+#actions{position:fixed;right:calc(env(safe-area-inset-right) + 12px);bottom:calc(env(safe-area-inset-bottom) + 14px);display:grid;grid-template-columns:110px 110px;gap:10px;align-items:end}
+.big{min-height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;padding:4px}
+.big span{font-size:22px}
+.big small{font-size:11px;margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#jump{grid-column:2;min-height:54px;border-radius:30px;font-size:16px}
+#meter{position:fixed;right:calc(env(safe-area-inset-right) + 40px);top:50%;transform:translateY(-62%);width:46px;height:min(38vh,260px);border:4px solid var(--line);border-radius:10px;background:linear-gradient(to top,#e0302a,#ffd23a 55%,#7cea5c 70%);display:none;box-shadow:0 4px 0 var(--line)}
+#meter.on{display:block}
+#meter .perfect{position:absolute;left:0;right:0;top:0;height:10%;background:#ffe04a;border-bottom:3px solid var(--line)}
+#meter .great{position:absolute;left:0;right:0;top:10%;height:20%;border-bottom:3px solid var(--line)}
+#needle{position:absolute;left:-18px;right:-6px;height:8px;margin-top:-4px;background:#fff;border:2px solid var(--line);border-radius:4px}
+#needle::before{content:"";position:absolute;left:-4px;top:-8px;border:10px solid transparent;border-left:14px solid #fff;filter:drop-shadow(-2px 0 0 #111)}
+#meter b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:8px;font-size:22px;white-space:nowrap}
+#banner{position:fixed;left:0;right:0;top:30%;text-align:center;pointer-events:none;display:none}
+#banner.on{display:block;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#banner b{display:block;font-size:min(13vw,64px);line-height:1}
+#banner small{display:block;font-size:min(5vw,22px);margin-top:6px}
+#alt{position:fixed;left:0;right:0;top:20%;text-align:center;font-size:min(9vw,40px);pointer-events:none;display:none}
+.float{position:fixed;pointer-events:none;font-size:22px;transform:translate(-50%,-50%);animation:rise 1s ease-out forwards}
+@keyframes rise{to{transform:translate(-50%,-140%);opacity:0}}
 .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(10,5,30,.55)}
 .modal.on{display:flex}
 .win{width:100%;max-width:520px;max-height:88%;display:flex;flex-direction:column;border:4px solid var(--line);border-radius:18px;background:#e7ecf7;overflow:hidden;box-shadow:0 6px 0 var(--line)}
 .wh{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 10px 10px 16px;border-bottom:4px solid var(--line)}
 .wh h2{margin:0;font-size:26px}
 .wh p{margin:2px 0 0;font-size:13px}
-.list{overflow-y:auto;padding:10px;display:grid;gap:8px;overscroll-behavior:contain}
+.list{overflow-y:auto;padding:10px;display:grid;gap:8px;overscroll-behavior:contain;touch-action:pan-y}
 .row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;background:#fff;border:3px solid var(--line);border-radius:12px;padding:8px}
 .row svg{width:48px;height:48px}
 .row h3{margin:0;font-size:16px}
@@ -70,23 +88,25 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 .card .wh{justify-content:center;padding:10px}
 .card .body{padding:8px 16px 16px}
 @keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
-.card canvas{width:160px;height:160px;display:block;margin:0 auto}
-.card .name{font-size:30px;margin:0}
+.card canvas{width:150px;height:150px;display:block;margin:0 auto}
+.card .name{font-size:28px;margin:0}
 .card .rar{font-size:20px;margin:4px 0 0}
 .card .odds{font:800 14px system-ui,sans-serif;color:#3d4260;margin:4px 0}
 .card .inc{font-size:17px;margin:8px 0 2px}
 .card .sub{font:700 13px/1.3 system-ui,sans-serif;color:#3d4260;margin:0 0 12px}
 .card button{width:100%;font-size:24px;min-height:58px}
-#toast{position:fixed;left:50%;top:100px;transform:translateX(-50%);background:rgba(17,17,17,.82);border:3px solid var(--line);padding:10px 16px;border-radius:14px;text-align:center;max-width:min(88vw,400px);font-size:16px;pointer-events:none;opacity:0;transition:opacity .25s}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+#toast{position:fixed;left:50%;top:100px;transform:translateX(-50%);background:rgba(17,17,17,.82);border:3px solid var(--line);padding:10px 16px;border-radius:14px;text-align:center;max-width:min(88vw,420px);font-size:15px;pointer-events:none;opacity:0;transition:opacity .25s}
 #toast.on{opacity:1}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:#2c6fe0;font-size:30px;text-align:center;padding:20px}
 #loading.off{display:none}
-@media (max-height:520px) and (min-width:600px){#bar{max-width:520px}.big{min-height:60px}.big span{font-size:22px}#side{transform:translateY(-45%)}.sbtn{width:58px;height:58px}.sbtn svg{width:28px;height:28px}}
-@media (prefers-reduced-motion:reduce){.card{animation:none}#toast{transition:none}}
+@media (max-width:420px){#actions{grid-template-columns:96px 96px;gap:8px}.big span{font-size:19px}#joy{width:118px;height:118px}}
+@media (max-height:480px){#side{transform:translateY(-55%)}.sbtn{width:54px;height:54px}.sbtn svg{width:26px;height:26px}.big{min-height:62px}#jump{min-height:44px}#joy{width:110px;height:110px}}
+@media (prefers-reduced-motion:reduce){.card,#banner.on{animation:none}#toast{transition:none}.float{animation-duration:.01s}}
 </style>
 </head>
 <body>
-<canvas id="c" aria-label="Game scene. Tap it to lift, or to stop the power meter."></canvas>
+<canvas id="c" aria-label="3D game world. Drag to turn the camera."></canvas>
 
 <div id="hud">
   <div class="stats">
@@ -95,7 +115,7 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
   </div>
   <div class="right">
     <div class="best ol">Best: <span id="best">0 m</span></div>
-    <div id="goal"><span class="ol" id="goaltxt">Next: Treetops</span><span class="track"><span class="fill" id="goalfill" style="display:block"></span></span></div>
+    <div id="goal"><span class="ol" id="goaltxt">Next: Treetops</span><span class="track"><span class="fill" id="goalfill"></span></span></div>
   </div>
 </div>
 
@@ -104,10 +124,19 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
   <button id="openPets" class="sbtn chunk purple"><svg viewBox="0 0 34 34"><rect x="7" y="11" width="20" height="17" rx="2" fill="#ffb52e" stroke="#111" stroke-width="2.5"/><path d="M8 11l2-6 5 6M26 11l-2-6-5 6" fill="#ffb52e" stroke="#111" stroke-width="2.5"/><rect x="11" y="16" width="3" height="5" fill="#111"/><rect x="20" y="16" width="3" height="5" fill="#111"/></svg><span class="ol">Pets</span><i class="dot ol" id="petDot">!</i></button>
 </div>
 
-<div id="bar">
-  <button id="curl" class="big chunk green"><span class="ol">LIFT</span><small class="ol" id="curlsub">+1 Strength</small></button>
-  <button id="throw" class="big chunk orange"><span class="ol" id="throwlbl">THROW!</span><small class="ol" id="throwsub">~2 m</small></button>
+<div id="joy" aria-label="Move joystick"><div id="knob"></div></div>
+
+<div id="actions">
+  <button id="jump" class="chunk blue"><span class="ol">JUMP</span></button>
+  <button id="lift" class="big chunk green"><span class="ol">LIFT</span><small class="ol" id="liftsub">+1</small></button>
+  <button id="throw" class="big chunk orange"><span class="ol" id="throwlbl">THROW!</span><small class="ol" id="throwsub">Go to pad</small></button>
 </div>
+
+<div id="meter"><b class="ol">TAP!</b><div class="perfect"></div><div class="great"></div><div id="needle"></div></div>
+<div id="alt" class="ol"></div>
+<div id="banner"><b class="ol" id="bannerT"></b><small class="ol" id="bannerS"></small></div>
+<div id="floats"></div>
+<div id="flash"></div>
 
 <div id="sheet" class="modal" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
   <div class="win">
@@ -120,7 +149,7 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
   <div class="win card">
     <div class="wh orange" id="cardHead"><h2 class="ol" id="cardTitle">You hatched!</h2></div>
     <div class="body">
-      <canvas id="cardPet" width="320" height="320"></canvas>
+      <canvas id="cardPet" width="300" height="300"></canvas>
       <p class="name ol" id="cardName"></p>
       <p class="rar ol" id="cardRar"></p>
       <p class="odds" id="cardOdds"></p>
@@ -132,8 +161,9 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 </div>
 
 <div id="toast" class="ol" role="status" aria-live="polite"></div>
-<div id="loading"><span class="ol">Jump for Egg in Space</span><small class="ol" style="font-size:16px">Loading…</small></div>
+<div id="loading"><span class="ol">Jump for Egg in Space</span><small class="ol" style="font-size:16px" id="loadmsg">Loading…</small></div>
 
+<script src="vendor/three.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

@@ -1,23 +1,25 @@
 # Jump for Egg in Space
 
-A tap-to-train idle game made for YouTube Playables, in a blocky Roblox-simulator style: block avatar, studded baseplate, block trees and clouds, blocky pets, and bold outlined text with chunky buttons. Plain HTML and JavaScript with no libraries and no build step.
+A 3D, walk-around training game made for YouTube Playables, in a Roblox-simulator style: a blocky avatar you move around a studded baseplate, a lift zone, a launch pad, a shop stand, 3D pets that follow you, and bold outlined text with chunky buttons. Built with three.js (bundled in `vendor/`, MIT licence) and plain JavaScript, with no build step.
 
 The gameplay is inspired by the genre of Roblox "throw" simulators (such as Throw An Egg Into Space). The name, art, pets and places are original.
 
 ## How it plays
 
-1. **Lift.** Tap LIFT, tap the scene, or press Space to lift the barbell and gain strength.
-2. **Throw.** Tap THROW! (or press E or T) to start the power meter, then tap again to stop it. Stop it at the top for PERFECT (+25% height), or just below for GREAT (+10%). More strength means a higher throw. The egg passes 12 places, from the Backyard to the Edge of the Universe.
+0. **Move.** Use the joystick (or WASD / arrow keys) to walk, JUMP (or Space) to jump, and drag the screen to turn the camera. Mouse wheel zooms.
+1. **Lift.** Tap LIFT (or press Q) to lift the barbell and gain strength. Lifting on the yellow LIFT ZONE pad gives double.
+2. **Throw.** Walk to the LAUNCH PAD and tap THROW! (or press E). If you're not on the pad, your avatar walks there for you. Tap again to stop the power meter. Stop it at the top for PERFECT (+25% height), or just below for GREAT (+10%). More strength means a higher throw. The camera follows the egg up past clouds, planes, satellites, the Moon, planets, a nebula and a galaxy: 12 places, from the Backyard to the Edge of the Universe.
 3. **Hatch.** The egg lands and hatches a pet from the highest place it reached, showing its odds (such as "1 in 23"). There are 4 pets per place (Common, Rare, Epic, Legendary), 48 in all. A pet you haven't found before also pays an index bonus.
-4. **Earn.** Your best pets go in your pen and earn coins every second, even while you're away (half speed, up to 2 hours).
-5. **Upgrade.** In the Shop, spend coins on a better barbell, auto lifts, rocket arm (higher throws), more pen slots, lucky eggs (rarer pets) and a coin magnet (more coins). Then repeat.
+4. **Earn.** Your best pets follow you around and earn coins every second, even while you're away (half speed, up to 2 hours).
+5. **Upgrade.** Walk onto the green mat at the SHOP stand (or tap Shop) and spend coins on a better barbell, auto lifts, rocket arm (higher throws), more pet slots, lucky eggs (rarer pets) and a coin magnet (more coins). Then repeat.
 
 When you've found all 48 pets, the game says so; you can keep playing to max out your upgrades.
 
 ## Files
 
 - `index.html`: the page, styles and buttons. It loads the YouTube Playables SDK first, as YouTube requires.
-- `game.js`: all the game code and drawings. The art is drawn in code, so there are no image files.
+- `game.js`: all the game code. The 3D world, avatar and pets are built from shapes in code, so there are no image or model files.
+- `vendor/three.min.js`: the three.js 3D engine (r159, about 650 KB), bundled locally because Playables can't load code from other sites. `vendor/three-LICENSE.txt` is its MIT licence.
 
 ## YouTube Playables setup already built in
 
@@ -42,5 +44,5 @@ python3 -m http.server 8000
 
 1. Apply to join the Playables program at https://developers.google.com/youtube/gaming/playables. YouTube decides who gets in.
 2. Check the game with YouTube's Playables SDK Test Suite: https://developers.google.com/youtube/gaming/playables/test_suite
-3. Zip `index.html` and `game.js`, with both files at the top level of the zip, and upload the zip in the Playables developer portal.
+3. Zip `index.html`, `game.js` and the `vendor` folder, with `index.html` at the top level of the zip, and upload the zip in the Playables developer portal.
 4. Read the current certification requirements before you submit. YouTube updates them from time to time.
