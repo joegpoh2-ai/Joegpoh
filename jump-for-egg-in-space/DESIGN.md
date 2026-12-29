@@ -137,16 +137,29 @@ One dominant hue per place. Colour goes deep blue > indigo > rust > gold-green >
 0. **KEEP IT SIMPLE. This beats every other rule here.** The latest instruction from the owner: "don't make it complicated", and make it something a child or teen can't put down.
    - The whole game is: tap to LIFT, THROW, HATCH, get stronger, go higher. Anyone must understand it in 5 seconds without reading.
    - ONE big button on screen. ONE goal at a time, shown as a picture and a bar. Never more than one message at once.
-   - First egg in the sky within 15 seconds. Something new (bar, pet, place, trail) every 10 to 20 seconds early on. Repeat throws take about 7 seconds. "One more throw" is the feeling to protect.
+   - First egg in the sky within 15 seconds. Something new (bar, pet, place, trail) every 10 to 20 seconds early on. A throw takes about 12 to 15 seconds with the long hatch, less if you tap to hurry. "One more throw" is the feeling to protect.
    - Start with lift and throw only. Shop, pets and trails buttons appear when first useful. The place picker, album and rebirth appear later, and the player never needs them to have fun.
-   - CUT for now: steering for pickups in flight, album pay, luck feathers, best-place ghosts, sky moods, any extra currency. Pet stars happen by themselves with no menu.
+   - CUT for now: steering in flight, album pay, luck feathers, best-place ghosts, sky moods, any extra currency. Pet stars happen by themselves with no menu.
    - Words on screen: short and few. Prefer a picture and a number.
    - The hen joke is seen, never explained. No story text.
    - It must be fun because lifting, throwing and hatching feel great, not because of pressure: still no fake timers, streaks, lost rewards, gambling wheels or paid items.
 
+0b. **THE THROW, as the owner asked for it. This beats every older line about flight, pickups, hatching, rarity or number of pets.**
+   - **Sections and levels.** The sky is 12 sections (Backyard, Treetops, Cloud Nine ... Edge of the Universe). Every section has 3 LEVELS: low, middle, high. That makes 36 levels. Each level looks different inside its section (the scenery thickens, the hue deepens, the landmark changes) and has its OWN pets, found nowhere else.
+   - **Pets.** 12 per section, 4 per level: 144 sky pets, plus the 6 rebirth pets, 150 in all. The 78 existing pets keep their saved ids; new ones are added at the end with new ids. No section uses a body twice. Every pet has its own three colours and a silhouette change.
+   - **Blitz.** The egg launches with a huge effect, then BLITZES through every level you have already beaten: speed lines, stretched egg, sections whipping past with a whoosh and their names flicking by. At your own level it slows down and that level gets its proper look. The whole way up takes 3 to 5 seconds however high you are.
+   - **2x buttons.** While the egg flies up, round 2x buttons pop up in the sky for about 1.2 to 1.6 seconds each, then shrink away. Tap one in time and luck doubles. The same happens on the way down. 2 or 3 on the way up, 2 or 3 on the way down, never two at once, always in thumb reach, at least 72 px, never under the main button. Space or Enter also works. Missing one costs nothing and says nothing.
+   - **Egg luck titles.** Each 2x tapped moves the egg up one title and visibly changes the egg: BASIC, LUCKY, EXTRA LUCKY, MEGA LUCKY, SUPER LUCKY, ULTRA LUCKY. These six are the egg types. Each has its own shell, colour, glow and trail strength, and lands harder. The title slams on screen when it changes. A throw starts at BASIC. Bought luck and a Perfect bounce raise the odds separately.
+   - **Hatch: long and exciting.** The egg lands, the ground shakes. It wobbles, then shakes harder, three cracks with a small screen shake each, light comes out of the cracks. Then black SILHOUETTES of that level's pets switch one after another, fast then slowing down, and stop on the real one. Pop: it bursts into full colour, with its rarity title (COMMON, RARE, EPIC, LEGENDARY, MYTHIC, SECRET) and its name. About 5 to 6 seconds, about 7 for Legendary and better. Tap to hurry it along after the first three hatches. The silhouettes are an honest shuffle of the level's pets: never stop next to a rarer one to tease.
+   - Flash rule still holds: no more than 2 bright flashes a second, silhouettes change on a steady backdrop, and with reduced motion there is no screen shake.
+   - Luck is only ever earned by playing. It is never sold for real money and there is no wheel. The album shows the true chances.
+   - Smaller throws: the picker lets you aim for any level you have reached, so all 150 can be found.
+   - The older "cut" list still holds for steering, feathers, coin bags, ghosts and extra currency.
+   - **Who is on it:** the levels team owns `src/data.js`, `src/core.js`, `tools/test-core.js`, `tools/sim/`, `src/flight.js`, `src/hatch.js`, `src/skyui.js`, `skyui.css`. Everyone else: do not edit those. The existing `EGG.core` API only gains things.
+
 1. **No WebAssembly, eval or workers.** The Playables rules let YouTube turn down games that use them. Ship quantised GLB (KHR_mesh_quantization) with NO meshopt or Draco compression. `three-addons.min.js` must not contain the Meshopt decoder.
 2. Hero, pets, weights and buildings are all modelled in Blender with `art/blender/toy.py`. No downloaded models ship. Sounds marked CC0 may ship with their credit.
-3. No donut bar. The Moon bar is a cracked eggshell-and-moon-rock bar called "Crater Egg". Flight pickups are steered into, never tapped.
+3. No donut bar. The Moon bar is a cracked eggshell-and-moon-rock bar called "Crater Egg". Flight 2x buttons are tapped (see 0b).
 4. Never write "for kids" anywhere. No timers, streaks, wheels or paid items.
 5. The value numbers are guides, not pass marks. It must still feel bright, warm and exciting: saturated hero objects on a calm stage. If a shot is correct but dull, it has failed.
 6. The camera view of the hub looks towards -z.
