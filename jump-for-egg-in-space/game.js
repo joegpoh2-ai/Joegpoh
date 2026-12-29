@@ -41,13 +41,39 @@ const PET_DATA = [
   [['Baby Star', 'star', '#fff07a'], ['Pulsar Pup', 'cat', '#7af0ff'], ['Quasar Bot', 'bot', '#ff7aa8'], ['Supernova Dragon', 'dragon', '#ff4fd8']],
   [['Infinity Blob', 'blob', '#9effa8'], ['Galaxy Bun', 'bunny', '#a98bff'], ['Universe Alien', 'alien', '#3fe0d0'], ['Omega Star', 'star', '#ffffff']],
 ];
-const RAR = [
-  { n: 'Common', c: '#9aa3b5', m: 1, w: 70 },
-  { n: 'Rare', c: '#2f86ff', m: 3, w: 22 },
-  { n: 'Epic', c: '#b04aff', m: 8, w: 6 },
-  { n: 'Legendary', c: '#ff9d00', m: 25, w: 2 },
+// Two rarer pets per place: Mythic and Secret.
+const PET_DATA_RARE = [
+  [['Hose Hydra', 'dragon', '#4fc3ff'], ['Lucky Clover Cat', 'cat', '#3fd16a']],
+  [['Treetop Phoenix', 'bird', '#ff8a3a'], ['Secret Squirrel', 'cat', '#b0703a']],
+  [['Thunder Puff', 'blob', '#d8e4ff'], ['Rainbow Pegasus', 'bird', '#ffffff']],
+  [['Cyclone Drake', 'dragon', '#9fe8ff'], ['Jet Captain', 'bot', '#ff5d3a']],
+  [['Aurora Serpent', 'dragon', '#6affc8'], ['Frozen Sphinx', 'cat', '#d0f4ff']],
+  [['Meteor Wolf', 'cat', '#ff6a2b'], ['Astro Corgi', 'cat', '#ffcf80']],
+  [['Lunar Phoenix', 'bird', '#e0e4ff'], ['Moon King', 'alien', '#fffbd0']],
+  [['Lava Titan', 'bot', '#ff3b1f'], ['Martian Emperor', 'alien', '#ff8a6a']],
+  [['Saturn Serpent', 'dragon', '#ffd890'], ['Ring Sovereign', 'star', '#ffe7a0']],
+  [['Cosmic Kraken', 'fish', '#c46bff'], ['Nebula Sphinx', 'cat', '#ff7ae0']],
+  [['Nova Titan', 'bot', '#fff07a'], ['Big Bang Bunny', 'bunny', '#ffffff']],
+  [['Void Emperor', 'alien', '#2a1a4a'], ['The Creator', 'star', '#ffd23a']],
 ];
-const PETS = PET_DATA.flatMap((list, z) => list.map((p, r) => ({ id: z * 4 + r, z, r, n: p[0], s: p[1], c: p[2], inc: 2 * 4 ** z * RAR[r].m })));
+PET_DATA.forEach((list, z) => list.push(...PET_DATA_RARE[z]));
+const PER_ZONE = 6;
+const RAR = [
+  { n: 'Common', c: '#9aa3b5', m: 1, w: 70, lp: 0 },
+  { n: 'Rare', c: '#2f86ff', m: 3, w: 22, lp: 1 },
+  { n: 'Epic', c: '#b04aff', m: 8, w: 6, lp: 2 },
+  { n: 'Legendary', c: '#ff9d00', m: 25, w: 2, lp: 3 },
+  { n: 'Mythic', c: '#ff2e63', m: 80, w: 0.5, lp: 3.3 },
+  { n: 'Secret', c: '#12c9a8', m: 300, w: 0.08, lp: 3.6 },
+];
+const PETS = PET_DATA.flatMap((list, z) => list.map((p, r) => ({ id: z * PER_ZONE + r, z, r, n: p[0], s: p[1], c: p[2], inc: 2 * 4 ** z * RAR[r].m })));
+// Rebirth pets: a free, strong pet at certain rebirth counts.
+const REBIRTH_PETS = [
+  [1, 'Phoenix Chick', 'bird', '#ffb52e', 4e3], [2, 'Reborn Bunny', 'bunny', '#ffe04a', 6e4], [3, 'Flame Fox', 'cat', '#ff5d3a', 8e5],
+  [5, 'Cosmic Cub', 'cat', '#7af0ff', 1e7], [7, 'Eternal Drake', 'dragon', '#ff7ae0', 1.5e8], [10, 'Infinity Phoenix', 'bird', '#ffffff', 3e9],
+];
+REBIRTH_PETS.forEach(([need, n, sh, c, inc], i) => PETS.push({ id: PETS.length, z: ZONES.length, r: i < 3 ? 4 : 5, n, s: sh, c, inc, rb: need }));
+const ZONE_PET_COUNT = ZONES.length * PER_ZONE;
 const DB = [['Foam', 1, '#ff9ad5'], ['Plastic', 3, '#6fd0ff'], ['Iron', 8, '#6b6b7a'], ['Steel', 20, '#b9c2cf'], ['Gold', 50, '#ffc83d'],
   ['Titanium', 130, '#8fa0b8'], ['Moon Rock', 350, '#c9c6e0'], ['Meteor', 900, '#b0502e'], ['Plasma', 2400, '#4fe8ff'],
   ['Star Metal', 6500, '#fff07a'], ['Nebula', 18000, '#ff7ae0'], ['Black Hole', 50000, '#2a1a4a']];
@@ -71,7 +97,7 @@ const INV_MAX = 60;
 
 // ---------- State & saving ----------
 const KEY = 'jump-for-egg-in-space-save';
-const fresh = () => ({ v: 1, coins: 0, strength: 0, curls: 0, best: 0, throws: 0, perfect: 0,
+const fresh = () => ({ v: 2, rebirths: 0, coins: 0, strength: 0, curls: 0, best: 0, throws: 0, perfect: 0,
   up: { db: 0, auto: 0, arm: 0, slots: 0, luck: 0, magnet: 0 }, inv: [], dex: [], t: Date.now(), done: false });
 let S = fresh(), TEAM = [], INC = 0;
 function parseSave(str) {
@@ -81,6 +107,12 @@ function parseSave(str) {
     const o = JSON.parse(str);
     if (!o || typeof o !== 'object') return d;
     for (const k of ['coins', 'strength', 'curls', 'best', 'throws', 'perfect', 't']) if (Number.isFinite(o[k]) && o[k] >= 0) d[k] = o[k];
+    if (Number.isInteger(o.rebirths) && o.rebirths >= 0) d.rebirths = o.rebirths;
+    const old = !(o.v >= 2); // version 1 saves had 4 pets per place
+    const mapId = i => (old && Number.isInteger(i) ? Math.floor(i / 4) * PER_ZONE + (i % 4) : i);
+    if (Array.isArray(o.inv)) o.inv = o.inv.map(mapId);
+    if (Array.isArray(o.dex)) o.dex = o.dex.map(mapId);
+    if (old) o.done = false;
     if (o.up && typeof o.up === 'object') for (const k in d.up) if (Number.isFinite(o.up[k])) d.up[k] = Math.min(Math.max(0, Math.floor(o.up[k])), UP[k].max);
     if (Array.isArray(o.inv)) d.inv = o.inv.filter(i => Number.isInteger(i) && PETS[i]).slice(0, INV_MAX);
     if (Array.isArray(o.dex)) d.dex = [...new Set(o.dex.filter(i => Number.isInteger(i) && PETS[i]))];
@@ -106,9 +138,12 @@ function saveSoon() { if (!saveTimer && !paused) saveTimer = setTimeout(saveGame
 function saveInterval() { clearInterval(saveIv); saveIv = setInterval(() => { if (!paused && loaded) saveGame(); }, 15000); }
 
 // ---------- Derived values ----------
-const gain = () => DB[S.up.db][1];
+const rbStrMult = (r = S.rebirths) => 1 + r;          // ×2 strength per lift after 1 rebirth, ×3 after 2…
+const rbCoinMult = (r = S.rebirths) => 1 + 0.5 * r;   // +50% coins per rebirth
+const rebirthReq = (r = S.rebirths) => 1e4 * 6 ** r;  // strength needed to rebirth
+const gain = () => DB[S.up.db][1] * rbStrMult();
 const armMult = () => 1.3 ** S.up.arm;
-const coinMult = () => 1.25 ** S.up.magnet;
+const coinMult = () => 1.25 ** S.up.magnet * rbCoinMult();
 const slots = () => 3 + S.up.slots;
 const predH = () => Math.max(2, S.strength * 2 * armMult());
 function zoneOf(h) { let z = 0; for (let i = 0; i < ZONES.length; i++) if (h >= ZONES[i].h) z = i; return z; }
@@ -117,13 +152,13 @@ function refreshTeam() {
   INC = TEAM.reduce((s, id) => s + PETS[id].inc, 0) * coinMult();
   syncFollowers();
 }
-function rarWeights() { return RAR.map((r, i) => r.w * (1 + 0.3 * S.up.luck) ** i); }
+function rarWeights() { return RAR.map(r => r.w * (1 + 0.3 * S.up.luck) ** r.lp); }
 function oddsOf(r) { const w = rarWeights(); return Math.max(1, Math.round(w.reduce((a, b) => a + b, 0) / w[r])); }
 function rollPet(z) {
   const w = rarWeights();
   let t = Math.random() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < 4; i++) if ((t -= w[i]) < 0) return PETS[z * 4 + i];
-  return PETS[z * 4];
+  for (let i = 0; i < PER_ZONE; i++) if ((t -= w[i]) < 0) return PETS[z * PER_ZONE + i];
+  return PETS[z * PER_ZONE];
 }
 function addPet(p) {
   S.inv.push(p.id);
@@ -207,6 +242,11 @@ function drawPet2D(c, p, x, y, r, opts = {}) {
   const sil = !!opts.sil, col = sil ? '#3b3360' : p.c, side = sil ? '#3b3360' : shade(p.c, -0.12), lw = Math.max(1, r * 0.06);
   const w = r * 1.8, h = r * 1.5, d = r * 0.6, bx = -w / 2 - d * 0.35, by = -h / 2 + d * 0.27;
   c.save(); c.translate(x, y);
+  if (!sil && p.r >= 4) {
+    const g = c.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 1.6);
+    g.addColorStop(0, p.r === 5 ? 'rgba(120,255,230,.7)' : 'rgba(255,60,110,.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = g; c.fillRect(-r * 1.7, -r * 1.7, r * 3.4, r * 3.4);
+  }
   if (p.s === 'bunny') { box2(c, bx + w * 0.12, by - r * 0.95, r * 0.34, r * 0.98, d * 0.5, col, lw); box2(c, bx + w * 0.62, by - r * 0.95, r * 0.34, r * 0.98, d * 0.5, col, lw); }
   if (p.s === 'cat') for (const ex of [bx + w * 0.06, bx + w * 0.7]) { c.fillStyle = col; c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = lw; poly(c, [ex, by + 1, ex + r * 0.48, by + 1, ex + r * 0.1, by - r * 0.55]); c.fill(); c.stroke(); }
   if (p.s === 'bird' || p.s === 'dragon') { box2(c, bx - r * 0.5, by + h * 0.2, r * 0.5, r * 0.75, d * 0.4, side, lw); box2(c, bx + w + d * 0.5, by + h * 0.2, r * 0.5, r * 0.75, d * 0.4, side, lw); }
@@ -395,6 +435,15 @@ const faceTex = canvasTex(128, 128, (c) => {
 });
 const face = new T3.Mesh(new T3.PlaneGeometry(1.0, 1.0), new T3.MeshBasicMaterial({ map: faceTex, transparent: true }));
 face.position.set(0, -0.08, 0.63); head.add(face);
+// Rebirth halo and aura: colour changes with the rebirth count.
+const RB_COLS = ['#ffd23a', '#7af0ff', '#ff7ae0', '#7cea5c', '#ff5d3a', '#b04aff', '#ffffff'];
+const rbColor = () => RB_COLS[Math.max(0, S.rebirths - 1) % RB_COLS.length];
+const halo = new T3.Mesh(new T3.TorusGeometry(0.6, 0.09, 8, 28), new T3.MeshBasicMaterial({ color: '#ffd23a' }));
+halo.rotation.x = Math.PI / 2; halo.position.y = 1.25; halo.visible = false; head.add(halo);
+const auraRing = new T3.Mesh(new T3.RingGeometry(1.6, 2.1, 40), new T3.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.5, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide }));
+auraRing.rotation.x = -Math.PI / 2; auraRing.position.y = 0.06; auraRing.visible = false; hero.add(auraRing);
+let rbPillar = 0;
+function updateHalo() { const on = S.rebirths > 0; halo.visible = auraRing.visible = on; halo.material.color.set(rbColor()); auraRing.material.color.set(rbColor()); }
 // Barbell
 const barbell = new T3.Group(); hero.add(barbell);
 const barMat = new T3.MeshStandardMaterial({ color: DB[0][2], roughness: 0.5 });
@@ -441,7 +490,12 @@ function makePet3D(p) {
   if (p.s === 'alien') for (const sx of [-0.3, 0.3]) { block(0.07, 0.5, 0.07, '#222222', sx, 1.25, 0, inner); block(0.24, 0.24, 0.24, mat('#fff07a', { emissive: '#887700' }), sx, 1.55, 0, inner); }
   if (p.s === 'bot') { block(0.08, 0.45, 0.08, '#222222', 0, 1.35, 0, inner); block(0.26, 0.26, 0.26, mat('#ff5d3a', { emissive: '#661100' }), 0, 1.62, 0, inner); }
   if (p.s === 'dragon') for (const sx of [-0.32, 0.32]) { const h = new T3.Mesh(new T3.ConeGeometry(0.12, 0.4, 4), mat('#fff4d6')); h.position.set(sx, 1.25, 0.1); inner.add(h); }
-  if (p.r === 3) { const ring = new T3.Mesh(new T3.TorusGeometry(0.95, 0.06, 6, 24), new T3.MeshBasicMaterial({ color: '#ffd23a' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; inner.add(ring); }
+  if (p.r >= 4) {
+    const halo = new T3.Mesh(new T3.TorusGeometry(0.42, 0.07, 6, 20), new T3.MeshBasicMaterial({ color: p.r === 5 ? '#7affe0' : '#ffe04a' }));
+    halo.rotation.x = Math.PI / 2; halo.position.y = 2.05; inner.add(halo);
+    const gl = glow(RAR[p.r].c, 3.2, 0.5); gl.position.y = 0.8; inner.add(gl);
+  }
+  if (p.r >= 3) { const ring = new T3.Mesh(new T3.TorusGeometry(0.95, 0.06, 6, 24), new T3.MeshBasicMaterial({ color: '#ffd23a' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.05; inner.add(ring); }
   g.userData = { inner, wings, flies: p.s === 'bird' || p.s === 'dragon' || p.s === 'star' || p.s === 'fish' };
   return g;
 }
@@ -649,6 +703,8 @@ hatchBeam.position.set(LAUNCH.x, 35, LAUNCH.z); hatchBeam.visible = false; scene
 const hatchRays = new T3.Sprite(new T3.SpriteMaterial({ map: raysTex, color: '#ffffff', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false }));
 hatchRays.position.set(LAUNCH.x, 2.4, LAUNCH.z); hatchRays.scale.setScalar(12); scene.add(hatchRays);
 let beamLevel = 0, beamWant = 0;
+const rbBeam = new T3.Mesh(new T3.CylinderGeometry(2.4, 3, 80, 20, 1, true), new T3.MeshBasicMaterial({ map: beamTex, color: '#ffd23a', transparent: true, opacity: 0, blending: T3.AdditiveBlending, depthWrite: false, side: T3.DoubleSide }));
+rbBeam.visible = false; scene.add(rbBeam);
 function stepHatchFx(dt) {
   beamLevel += (beamWant - beamLevel) * damp(beamWant > beamLevel ? 6 : 2.5, dt);
   hatchBeam.visible = hatchRays.visible = beamLevel > 0.01;
@@ -671,7 +727,8 @@ const addShake = v => { shake = Math.max(shake, v); };
 function flashScreen(col = '#ffffff', a = 0.9) {
   const fl = $('flash'); fl.style.background = col; fl.style.transition = 'none'; fl.style.opacity = String(a); void fl.offsetWidth; fl.style.transition = 'opacity .55s'; fl.style.opacity = '0';
 }
-const RAR_FX = [['#bfe3ff', '#ffffff'], ['#4fa8ff', '#9fd0ff', '#ffffff'], ['#c46bff', '#ff7ae0', '#ffffff'], ['#ffd23a', '#ff9d00', '#fff4b0', '#ffffff']];
+const RAR_FX = [['#bfe3ff', '#ffffff'], ['#4fa8ff', '#9fd0ff', '#ffffff'], ['#c46bff', '#ff7ae0', '#ffffff'], ['#ffd23a', '#ff9d00', '#fff4b0', '#ffffff'], ['#ff2e63', '#ff9ab0', '#ffe04a', '#ffffff'], ['#12e0b8', '#7af0ff', '#ff7ae0', '#ffe04a', '#ffffff']];
+const RAINBOW = ['#ff5d5d', '#ffb52e', '#ffe04a', '#7cea5c', '#4fc3ff', '#b04aff'];
 let ambientT = 0, stepT = 0, wasAir = false;
 function stepAmbient(dt, moving) {
   ambientT += dt;
@@ -689,7 +746,7 @@ function stepAmbient(dt, moving) {
   // Pets: rarity sparkles and a coin stream to the player.
   followers.forEach((f, i) => {
     const p = PETS[f.id];
-    if (p.r >= 2 && Math.random() < dt * (p.r === 3 ? 10 : 4)) emit(sparks, { x: f.m.position.x + rnd(0.8), y: f.m.position.y + 0.5 + Math.random(), z: f.m.position.z + rnd(0.8), vy: 1.5, life: 0.9, size: 0.45, size1: 0, color: RAR[p.r].c });
+    if (p.r >= 2 && Math.random() < dt * (p.r >= 3 ? 6 + p.r * 2 : 4)) emit(sparks, { x: f.m.position.x + rnd(0.8), y: f.m.position.y + 0.5 + Math.random(), z: f.m.position.z + rnd(0.8), vy: 1.5, life: 0.9, size: 0.45, size1: 0, color: p.r === 5 ? RAINBOW[(Math.random() * 6) | 0] : RAR[p.r].c });
     f.coinT = (f.coinT ?? i * 0.4) - dt;
     if (f.coinT <= 0) {
       f.coinT = 2.4 + Math.random() * 0.6;
@@ -715,6 +772,15 @@ function updateVfx(dt, moving, flying) {
   $('vignette').style.opacity = String(flying ? 0.5 + speed * 0.5 : 0);
   const fovBase = W / H < 0.75 ? 72 : 60, fov = fovBase + speed * 12;
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * damp(6, dt); camera.updateProjectionMatrix(); }
+  // Rebirth pillar, aura ring and sparkles
+  rbPillar = Math.max(0, rbPillar - dt * 0.5);
+  rbBeam.visible = rbPillar > 0.01;
+  if (rbBeam.visible) { rbBeam.position.set(hero.position.x, 40, hero.position.z); rbBeam.material.color.set(rbColor()); rbBeam.material.opacity = rbPillar * 0.7; rbBeam.rotation.y += dt * 2; }
+  if (S.rebirths > 0) {
+    auraRing.rotation.z += dt * 1.5; auraRing.scale.setScalar(1 + Math.sin(time * 3) * 0.08); auraRing.material.opacity = 0.35 + Math.sin(time * 3) * 0.12;
+    halo.position.y = 1.25 + Math.sin(time * 2.5) * 0.08;
+    if (Math.random() < dt * (3 + Math.min(S.rebirths, 10))) { const a = Math.random() * Math.PI * 2; emit(sparks, { x: hero.position.x + Math.cos(a) * 1.8, y: hero.position.y + 0.2, z: hero.position.z + Math.sin(a) * 1.8, vy: 2.5 + Math.random() * 2, life: 1.1, size: 0.45, size1: 0, color: rbColor() }); }
+  }
   stepParticles(sparks, dt); stepParticles(dust, dt); stepParticles(pops, dt); stepDebris(dt); stepRings(dt); stepHatchFx(dt);
   shake *= Math.exp(-5 * dt);
 }
@@ -853,7 +919,8 @@ function finishThrow() {
   const f = followers.find(x => x.id === p.id); if (f) f.m.position.set(LAUNCH.x, 1, LAUNCH.z); // the new pet pops out of the egg
   saveGame();
   if (S.best > oldBest && YT) ytCall(() => YT.engagement.sendScore({ value: Math.floor(S.best) }).catch(() => {}));
-  showCard(p, isNew, bonus, T.h > oldBest && S.throws > 1);
+  const newBest = T.h > oldBest && S.throws > 1;
+  showCard(p, isNew, bonus, `${p.r ? `1 in ${fmt(oddsOf(p.r))}` : 'Very common'} · from ${ZONES[p.z].n} (${fmtM(T.h)})${newBest ? ' · new best!' : ''}`);
 }
 
 // ---------- Actions ----------
@@ -878,6 +945,32 @@ function buy(k) {
   refreshTeam(); sfx.buy(); saveGame(); applyBarbellColor();
   sparkBurst(heroChest, 30, ['#7cea5c', '#ffe04a', '#4fc3ff'], 12, { up: true, size: 0.7, g: 18, sys: pops }); shock(tmpV.copy(hero.position).setY(0.3), '#7cea5c', 6, 0.6);
   renderSheet(); updateButtons(); updateHud();
+}
+function rebirth() {
+  if (T || cardOpen || S.strength < rebirthReq()) { sfx.no(); return; }
+  S.rebirths++;
+  S.coins = 0; S.strength = 0;
+  for (const k of ['db', 'auto', 'arm', 'magnet']) S.up[k] = 0;
+  closeSheet();
+  applyBarbellColor(); refreshTeam();
+  // Big effect on the player
+  const c = rbColor();
+  heroChest.set(hero.position.x, hero.position.y + 3, hero.position.z);
+  sparkBurst(heroChest, 160, [c, '#ffffff', '#ffe04a'], 20, { up: true, size: 1, life: 1.4 });
+  sparkBurst(heroChest, 60, RAINBOW, 16, { up: true, size: 0.8, life: 2, g: 16, sys: pops });
+  shock(tmpV.copy(hero.position).setY(0.2), c, 18, 0.9); shock(tmpV.copy(hero.position).setY(0.2), '#ffffff', 10, 0.6); shock(heroChest, c, 9, 0.7, true);
+  rbPillar = 1; flashScreen(c, 0.9); addShake(1);
+  [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, 'triangle', 0.07, 0, i * 0.08));
+  showBanner('REBIRTH ' + S.rebirths + '!', '#ffe04a', `Strength ×${rbStrMult()} · Coins ×${rbCoinMult().toFixed(1)}`);
+  updateHalo();
+  const reward = PETS.find(p => p.rb === S.rebirths);
+  saveGame();
+  if (reward) setTimeout(() => {
+    if (cardOpen) return;
+    const isNew = addPet(reward); saveGame();
+    showCard(reward, isNew, 0, `Rebirth ${reward.rb} reward`);
+  }, 1300);
+  updateHud();
 }
 function applyBarbellColor() { barMat.color.set(DB[S.up.db][2]); rackPlates.forEach((p, i) => { p.material = mat(DB[Math.min(i, S.up.db)][2]); }); }
 
@@ -911,8 +1004,10 @@ function updateHud() {
   }
   ui.upDot.classList.toggle('on', Object.keys(UP).some(canBuy));
   ui.petDot.classList.toggle('on', S.dex.length > seenDex);
+  $('rbDot').classList.toggle('on', S.strength >= rebirthReq());
   if (!T) updateButtons();
   if (sheetMode === 'up') refreshBuyButtons();
+  if (sheetMode === 'rb' && (S.strength >= rebirthReq()) !== !$('rbGo').disabled) renderSheet();
 }
 function upDesc(k, l) {
   switch (k) {
@@ -937,6 +1032,17 @@ function renderSheet() {
       return `<div class="row">${ICONS[k]}<div><h3>${UP[k].n}<span>Lv ${l}/${UP[k].max}</span></h3><p>${upDesc(k, l)}</p></div>
         <button class="buy chunk green" data-k="${k}" ${max || !canBuy(k) ? 'disabled' : ''}><span class="ol">${max ? 'MAX' : fmt(UP[k].cost(l))}</span></button></div>`;
     }).join('');
+  } else if (sheetMode === 'rb') {
+    const r = S.rebirths, need = rebirthReq(), can = S.strength >= need, next = PETS.find(p => p.rb && p.rb > r);
+    headEl.className = 'wh red';
+    $('sheetTitle').textContent = 'Rebirth';
+    $('sheetSub').textContent = `Rebirths: ${r}`;
+    list.innerHTML = `<div class="rbinfo">Reach <b>${fmt(need)} strength</b> to rebirth.
+        <div class="track"><div class="fill" style="width:${clamp(S.strength / need, 0, 1) * 100}%"></div></div>${fmt(S.strength)} / ${fmt(need)}</div>
+      <div class="rbinfo">After rebirth ${r + 1}:<br>💪 Strength per lift <b>×${rbStrMult(r)} → ×${rbStrMult(r + 1)}</b><br>🪙 Coins <b>×${rbCoinMult(r).toFixed(1)} → ×${rbCoinMult(r + 1).toFixed(1)}</b>
+        ${next ? `<br>🥚 ${next.rb === r + 1 ? 'Free pet now' : `Free pet at rebirth ${next.rb}`}: <b>${next.n}</b> (+${fmt(next.inc * rbCoinMult(r + 1))}/s)` : ''}</div>
+      <div class="rbinfo">Resets: coins, strength, Barbell, Auto lift, Rocket arm, Coin magnet.<br>Keeps: all pets, Pet slots, Lucky eggs, best height.</div>
+      <button id="rbGo" class="rbgo chunk ${can ? 'red' : 'gray'}" ${can ? '' : 'disabled'}><span class="ol">${can ? 'REBIRTH!' : 'Keep training'}</span></button>`;
   } else {
     seenDex = S.dex.length;
     headEl.className = 'wh purple';
@@ -947,17 +1053,19 @@ function renderSheet() {
       const p = PETS[id], known = S.dex.includes(id);
       return `<div class="pet"><canvas data-p="${id}" data-sil="${known ? 0 : 1}" width="116" height="116"></canvas>${known
         ? `<b>${p.n}</b><i style="color:${RAR[p.r].c}">${RAR[p.r].n}</i>${extra}${counts[id] > 1 ? `<span class="n">×${counts[id]}</span>` : ''}`
-        : '<b class="lock">???</b>'}</div>`;
+        : `<b class="lock">???</b>${extra}`}</div>`;
     };
     let html = `<h4>Following you <span>${TEAM.length}/${slots()} slots</span></h4>`;
     html += TEAM.length ? `<div class="grid">${TEAM.map(id => cell(id, `<i>+${fmt(PETS[id].inc * coinMult())}/s</i>`)).join('')}</div>`
       : '<p style="margin:4px;font:700 14px system-ui;color:#3d4260">Throw your egg from the launch pad to hatch your first pet. Your best pets follow you automatically.</p>';
     const reach = zoneOf(S.best);
     ZONES.forEach((z, zi) => {
-      html += `<h4>${z.n} <span>${zi <= reach ? `${PETS.filter(p => p.z === zi && S.dex.includes(p.id)).length}/4 found` : `Throw ${fmtM(z.h)} to unlock`}</span></h4>`;
-      html += `<div class="grid">${[0, 1, 2, 3].map(r => cell(zi * 4 + r)).join('')}</div>`;
+      html += `<h4>${z.n} <span>${zi <= reach ? `${PETS.filter(p => p.z === zi && S.dex.includes(p.id)).length}/${PER_ZONE} found` : `Throw ${fmtM(z.h)} to unlock`}</span></h4>`;
+      html += `<div class="grid">${PETS.filter(p => p.z === zi).map(p => cell(p.id)).join('')}</div>`;
     });
-    if (S.dex.length === PETS.length) html = '<p style="margin:4px;color:#e0302a">You found every pet in the universe! Keep training to max out every upgrade.</p>' + html;
+    html += `<h4>Rebirth pets <span>${PETS.filter(p => p.rb && S.dex.includes(p.id)).length}/${REBIRTH_PETS.length} · rebirth to unlock</span></h4>`;
+    html += `<div class="grid">${PETS.filter(p => p.rb).map(p => cell(p.id, S.dex.includes(p.id) ? '' : `<i>Rebirth ${p.rb}</i>`)).join('')}</div>`;
+    if (S.dex.length === PETS.length) html = '<p style="margin:4px;color:#e0302a">You found every pet in the universe! Keep rebirthing to grow even stronger.</p>' + html;
     list.innerHTML = html;
     list.querySelectorAll('canvas[data-p]').forEach(c => drawPet2D(c.getContext('2d'), PETS[+c.dataset.p], 54, 66, 30, { sil: c.dataset.sil === '1' }));
   }
@@ -968,9 +1076,9 @@ function refreshBuyButtons() {
 }
 function openSheet(mode) { if (T) return; sheetMode = mode; renderSheet(); $('sheet').classList.add('on'); $('closeSheet').focus(); updateHud(); }
 function closeSheet() { sheetMode = null; $('sheet').classList.remove('on'); }
-function showCard(p, isNew, bonus, newBest) {
+function showCard(p, isNew, bonus, oddsText) {
   cardOpen = true;
-  $('cardHead').className = 'wh ' + ['blue', 'blue', 'purple', 'orange'][p.r];
+  $('cardHead').className = 'wh ' + ['blue', 'blue', 'purple', 'orange', 'red', 'green'][p.r];
   $('cardTitle').textContent = isNew ? 'NEW PET!' : 'You hatched!';
   const g = $('cardPet').getContext('2d');
   g.clearRect(0, 0, 300, 300);
@@ -979,7 +1087,7 @@ function showCard(p, isNew, bonus, newBest) {
   drawPet2D(g, p, 150, 170, 72);
   $('cardName').textContent = p.n;
   const rar = $('cardRar'); rar.textContent = RAR[p.r].n.toUpperCase(); rar.style.color = RAR[p.r].c;
-  $('cardOdds').textContent = `${p.r ? `1 in ${oddsOf(p.r)}` : 'Very common'} · from ${ZONES[p.z].n} (${fmtM(T.h)})${newBest ? ' · new best!' : ''}`;
+  $('cardOdds').textContent = oddsText;
   $('cardInc').textContent = `+${fmt(p.inc * coinMult())} coins/s`;
   $('cardSub').textContent = (bonus ? `Index bonus: +${fmt(bonus)} coins! ` : '') +
     (TEAM.includes(p.id) ? `Now following you · team earns ${fmt(INC)}/s` : 'Your team already has stronger pets');
@@ -992,7 +1100,7 @@ function collect() {
   T = null; updateButtons(); updateHud();
   if (S.dex.length === PETS.length && !S.done) {
     S.done = true; saveGame();
-    showToast('You found all 48 pets! That is every pet in the game. Keep maxing your upgrades.', 5000);
+    showToast(`You found all ${PETS.length} pets! That is every pet in the game. Keep rebirthing to grow even stronger.`, 5000);
   } else if (S.throws === 1) showToast('Your pet follows you and earns coins every second. Spend them at the Shop!', 3800);
 }
 
@@ -1175,7 +1283,8 @@ $('openUp').addEventListener('click', () => openSheet('up'));
 $('openPets').addEventListener('click', () => openSheet('pets'));
 $('closeSheet').addEventListener('click', closeSheet);
 $('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
-$('sheetList').addEventListener('click', e => { const b = e.target.closest('.buy'); if (b) buy(b.dataset.k); });
+$('sheetList').addEventListener('click', e => { const b = e.target.closest('.buy'); if (b) buy(b.dataset.k); if (e.target.closest('#rbGo')) rebirth(); });
+$('openRb').addEventListener('click', () => openSheet('rb'));
 $('collect').addEventListener('click', collect);
 window.addEventListener('resize', resize);
 
@@ -1186,7 +1295,7 @@ async function boot() {
   renderer.render(scene, camera);
   if (YT) ytCall(() => YT.game.firstFrameReady());
   S = await loadGame();
-  refreshTeam(); applyBarbellColor();
+  refreshTeam(); applyBarbellColor(); updateHalo();
   seenDex = S.dex.length;
   const away = clamp((Date.now() - S.t) / 1000, 0, 7200);
   const earned = away > 60 ? INC * away * 0.5 : 0; // half speed while away, up to 2 hours

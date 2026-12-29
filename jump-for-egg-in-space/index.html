@@ -37,6 +37,7 @@ button:disabled{filter:grayscale(.85) brightness(.85);cursor:default}
 #goal .track{height:10px;border-radius:6px;background:#2b2f45;border:2px solid var(--line);overflow:hidden;display:block}
 #goal .fill{height:100%;background:linear-gradient(#7cea5c,#2aa52a);width:0;display:block}
 #side{position:fixed;left:calc(env(safe-area-inset-left) + 8px);top:50%;transform:translateY(-70%);display:grid;gap:10px}
+@media (max-height:560px){#side{top:calc(env(safe-area-inset-top) + 94px);transform:none;grid-auto-flow:column}}
 .sbtn{width:62px;height:62px;padding:2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12px;position:relative}
 .sbtn svg{width:32px;height:32px}
 .dot{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;border-radius:11px;background:#ff3030;border:3px solid var(--line);font-size:11px;line-height:16px;display:none;font-style:normal}
@@ -71,13 +72,18 @@ button:disabled{filter:grayscale(.85) brightness(.85);cursor:default}
 .list{overflow-y:auto;padding:10px;display:grid;gap:8px;overscroll-behavior:contain;touch-action:pan-y}
 .row{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;background:#fff;border:3px solid var(--line);border-radius:12px;padding:8px}
 .row svg{width:48px;height:48px}
+.rbinfo{background:#fff;border:3px solid var(--line);border-radius:12px;padding:10px 12px;font:700 14px/1.4 system-ui,sans-serif;color:#3d4260}
+.rbinfo b{font-family:inherit;color:#1b1d2e}
+.rbinfo .track{height:16px;border-radius:8px;background:#2b2f45;border:3px solid var(--line);overflow:hidden;margin:6px 0 2px}
+.rbinfo .fill{height:100%;background:linear-gradient(#ffe04a,#ff9d00)}
+.rbgo{width:100%;padding:14px;font-size:22px;margin-top:2px}
 .row h3{margin:0;font-size:16px}
 .row h3 span{font-size:12px;color:#5b6080;margin-left:4px}
 .row p{margin:3px 0 0;font:700 13px/1.3 system-ui,sans-serif;color:#3d4260}
 .buy{min-width:96px;font-size:15px}
 h4{margin:6px 2px 0;font-size:15px;display:flex;justify-content:space-between;gap:8px;color:#1b1b2b}
 h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px}
 .pet{background:#fff;border:3px solid var(--line);border-radius:12px;padding:4px 2px 6px;text-align:center;font-size:11px;line-height:1.15;position:relative}
 .pet canvas{width:58px;height:58px;display:block;margin:0 auto 2px}
 .pet b{display:block;font-size:11px}
@@ -102,7 +108,7 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:#2c6fe0;font-size:30px;text-align:center;padding:20px}
 #loading.off{display:none}
 @media (max-width:420px){#actions{grid-template-columns:96px 96px;gap:8px}.big span{font-size:19px}#joy{width:118px;height:118px}}
-@media (max-height:480px){#side{transform:translateY(-55%)}.sbtn{width:54px;height:54px}.sbtn svg{width:26px;height:26px}.big{min-height:62px}#jump{min-height:44px}#joy{width:110px;height:110px}}
+@media (max-height:480px){.sbtn{width:54px;height:54px}.sbtn svg{width:26px;height:26px}.big{min-height:62px}#jump{min-height:44px}#joy{width:110px;height:110px}}
 @media (prefers-reduced-motion:reduce){.card,#banner.on{animation:none}#toast{transition:none}.float{animation-duration:.01s}}
 </style>
 </head>
@@ -124,6 +130,7 @@ h4 span{font:700 13px system-ui,sans-serif;color:#3d4260}
 <div id="side">
   <button id="openUp" class="sbtn chunk green"><svg viewBox="0 0 34 34"><path d="M5 12h24l-2 16H7z" fill="#ffe04a" stroke="#111" stroke-width="2.5"/><path d="M11 12a6 6 0 0112 0" fill="none" stroke="#111" stroke-width="2.5"/></svg><span class="ol">Shop</span><i class="dot ol" id="upDot">!</i></button>
   <button id="openPets" class="sbtn chunk purple"><svg viewBox="0 0 34 34"><rect x="7" y="11" width="20" height="17" rx="2" fill="#ffb52e" stroke="#111" stroke-width="2.5"/><path d="M8 11l2-6 5 6M26 11l-2-6-5 6" fill="#ffb52e" stroke="#111" stroke-width="2.5"/><rect x="11" y="16" width="3" height="5" fill="#111"/><rect x="20" y="16" width="3" height="5" fill="#111"/></svg><span class="ol">Pets</span><i class="dot ol" id="petDot">!</i></button>
+  <button id="openRb" class="sbtn chunk red"><svg viewBox="0 0 34 34"><path d="M17 4a13 13 0 1 1-12.3 8.8" fill="none" stroke="#111" stroke-width="6" stroke-linecap="round"/><path d="M17 4a13 13 0 1 1-12.3 8.8" fill="none" stroke="#ffe04a" stroke-width="3" stroke-linecap="round"/><path d="M2 5l3 9 8-4z" fill="#ffe04a" stroke="#111" stroke-width="2" stroke-linejoin="round"/><path d="M17 11l2 4.5 5 .5-3.8 3.3 1.2 4.9-4.4-2.6-4.4 2.6 1.2-4.9L10 16l5-.5z" fill="#fff" stroke="#111" stroke-width="1.5"/></svg><span class="ol">Rebirth</span><i class="dot ol" id="rbDot">!</i></button>
 </div>
 
 <div id="joy" aria-label="Move joystick"><div id="knob"></div></div>

@@ -9,11 +9,12 @@ The gameplay is inspired by the genre of Roblox "throw" simulators (such as Thro
 0. **Move.** Use the joystick (or WASD / arrow keys) to walk, JUMP (or Space) to jump, and drag the screen to turn the camera. Mouse wheel zooms.
 1. **Lift.** Tap LIFT (or press Q) to lift the barbell and gain strength. Lifting on the yellow LIFT ZONE pad gives double.
 2. **Throw.** Walk to the LAUNCH PAD and tap THROW! (or press E). If you're not on the pad, your avatar walks there for you. Tap again to stop the power meter. Stop it at the top for PERFECT (+25% height), or just below for GREAT (+10%). More strength means a higher throw. The camera follows the egg up past clouds, planes, satellites, the Moon, planets, a nebula and a galaxy: 12 places, from the Backyard to the Edge of the Universe.
-3. **Hatch.** The egg lands and hatches a pet from the highest place it reached, showing its odds (such as "1 in 23"). There are 4 pets per place (Common, Rare, Epic, Legendary), 48 in all. A pet you haven't found before also pays an index bonus.
+3. **Hatch.** The egg lands and hatches a pet from the highest place it reached, showing its odds (such as "1 in 23"). There are 6 pets per place (Common, Rare, Epic, Legendary, Mythic and Secret), 72 in all, plus 6 Rebirth pets: 78 pets. A pet you haven't found before also pays an index bonus.
 4. **Earn.** Your best pets follow you around and earn coins every second, even while you're away (half speed, up to 2 hours).
-5. **Upgrade.** Walk onto the green mat at the SHOP stand (or tap Shop) and spend coins on a better barbell, auto lifts, rocket arm (higher throws), more pet slots, lucky eggs (rarer pets) and a coin magnet (more coins). Then repeat.
+5. **Rebirth.** Once you're strong enough, tap Rebirth. You lose your coins, strength, Barbell, Auto lift, Rocket arm and Coin magnet, but keep all pets, Pet slots, Lucky eggs and your best height. Each rebirth adds ×1 strength per lift and +50% coins for good, gives you a halo and aura, and at rebirths 1, 2, 3, 5, 7 and 10 gives you a free Rebirth pet. The strength needed goes up 6× each time.
+6. **Upgrade.** Walk onto the green mat at the SHOP stand (or tap Shop) and spend coins on a better barbell, auto lifts, rocket arm (higher throws), more pet slots, lucky eggs (rarer pets) and a coin magnet (more coins). Then repeat.
 
-When you've found all 48 pets, the game says so; you can keep playing to max out your upgrades.
+When you've found all 78 pets, the game says so; you can keep rebirthing to grow stronger. Saves from the older 48-pet version are upgraded automatically.
 
 ## Files
 
