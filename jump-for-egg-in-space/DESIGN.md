@@ -24,6 +24,17 @@ So the test for every screen is: **put it next to the screenshot. Would the owne
 
 (all end in `-image.png`)
 
+A second batch, taken on a phone held sideways (all end in `-image.jpg`):
+
+| File | Shows |
+|---|---|
+| `9d79f713`, `ed3bafca` | the park HUD on a phone: button stack at the left with the numbers right under it, THROW! and AUTO in the middle, two pet tiles below, Pets and jump at the right; the next weight, huge, over its ring |
+| `805f832c` | the My Pets panel |
+| `b51ffd0e` | the throw meter with black film bars, "hold to cancel", the triple throw switch and the one-use luck clover |
+| `c2898c6a`, `595c97c0` | a giant with a hammer smacks three eggs upwards: purple sky, speed lines, 2x button |
+| `aa61510c` | the dragon's name slams on screen with its chance |
+| `8fb113e2` | the dragon carries the three eggs to the right while the luck number climbs |
+
 ### What we match, and what stays ours
 
 - **Match:** the game loop, the kind of place, layout of the park, camera, brightness and saturation, materials (glossy studded toy plastic, carved wood, glass towers), where things sit on screen, sizes of buttons and text, thick dark outlines on text and icons, how a card or panel is built, pace, drama.
@@ -92,7 +103,40 @@ When you buy one: camera close-up of the new weight, name slams in, "+N per lift
 5. **Flight screen** (`492ae61b`): top centre the section name with its little landmark icon and **three segments I, II, III** that fill; a height line with the live height; top right a dark card with the egg's picture, its title, the section and the luck ("2x LUCK"); wide view of rich scenery close by.
 6. **2x buttons:** a round button with a clover gift and "2x" pops up in the sky for 1.2 to 1.6 seconds, then shrinks away. Tap in time and luck doubles. 2 or 3 on the way up and 2 or 3 on the way down, never two at once, at least 72 px, in thumb reach. Space or Enter works too. Missing one costs nothing.
 7. **Egg titles.** Each 2x moves the egg up one and changes its look, glow and trail: BASIC, LUCKY, EXTRA LUCKY, MEGA LUCKY, SUPER LUCKY, ULTRA LUCKY. The title slams on screen.
-8. It falls back, the ground rushes up, impact.
+8. **Dragons** (see below) may turn up at the top.
+9. The eggs fall back, the ground rushes up, impact.
+
+Black film bars slide in at the top and bottom for the whole throw. "HOLD TO CANCEL" sits bottom left while the meter runs.
+
+### Triple throw
+
+Bought with cash in the Upgrades shop: Double Throw, then Triple Throw. You throw 2 or 3 eggs side by side, each with its own trail, and each hatches its own pet. An ON/OFF switch sits at the bottom of the throw screen. Kept through rebirth. Priced so that a normal player gets Double before the first rebirth and Triple soon after.
+
+### Dragons
+
+The owner: "the dragon is a multiplier thing that increases the rarity of their eggs. There's a green dragon, an ice dragon. Maybe add a red one, or a purple one, or a void one, or different types, that carry the eggs, fly to the right and then drop it when it's about to go down."
+
+At the top of many throws:
+1. The sky darkens to violet with speed lines. A colossal **stone giant** (our golem body, storm clouds round its shoulders, a tree-trunk mallet) winds up and SMACKS the eggs higher. Our own design: no hard hat, no Roblox figure.
+2. The sky opens bright. The dragon's name slams on: **"FROST DRAGON, 1 in 5"**, in its colour.
+3. The dragon sweeps in from the left, grabs the eggs in its claws, and flies to the **right** across a big painted cloud sky, wings beating, body rolling, while the luck number under its name climbs fast to its full value. The eggs turn into that dragon's eggs: scales and little horns in its colour.
+4. At the right it throws its head back, lets go, and the eggs drop. The fall begins.
+About 4 seconds in all, shorter when hurried.
+
+| Dragon | Look (one shared body and skeleton, but each has its own silhouette) | Chance | Luck |
+|---|---|---|---|
+| Jungle | green, leaf wings, thorn spikes | 1 in 3 | x1.5 |
+| Frost | ice blue, crystal horns and spikes, frosty breath | 1 in 5 | x2 |
+| Fire | red and gold, burning mane and tail tip | 1 in 12 | x3 |
+| Amethyst | purple, gem plates, curled horns | 1 in 30 | x5 |
+| Void | black and violet, stars inside, torn smoke wings, glowing eyes | 1 in 100 | x10 |
+| Rainbow | pearl white with a flowing rainbow mane and feather wings | 1 in 400 | x25 |
+
+One roll per throw, at most one dragon, and the chances shown are the real ones. The third throw of a new game always meets the Jungle Dragon, so everyone sees it early. Dragon luck multiplies with the 2x buttons. The rules may retune the luck values for pace, not the idea.
+
+### Lucky Clover
+
+A one-use x10 luck. Card at the right of the meter screen: clover, "10x LUCK", "TAP TO USE 1", "4 LEFT". Earned from goals, first time in a new section and finished index pages. Never sold.
 
 **12 sections, 3 levels each, 36 levels.** Ground, then clouds, then space, and on up:
 
@@ -120,7 +164,11 @@ Impact and crater, then the egg wobbles, rests, shakes harder; three cracks, eac
 
 The silhouettes are an honest shuffle of that level's pets; never stop next to a rarer one to tease. Luck is earned by playing only. The index shows the true chances.
 
-**Finishes** happen by themselves and multiply income: Gold 10% (x2, real gold), Crystal 3% (x4, faceted, see-through look), Rainbow 0.8% (x9, moving colours). A few pets are **HUGE** (4%, x3 income, 2.2 times the size). The label over a pet in the pen: rarity, "Gold Pebble Pup", "$5/s". The pen always keeps your best pets by itself. No stars, no merging, no menu work.
+**Finishes** happen by themselves and multiply income: Gold 10% (x2, real gold), Crystal 3% (x4, faceted, see-through look), Rainbow 0.8% (x9, moving colours). A few pets are **HUGE** (4%, x3 income, 2.2 times the size). The label over a pet in the pen: rarity, "Gold Pebble Pup", "$5/s".
+
+With a double or triple throw the eggs land side by side, and all of them shake, crack and flick through silhouettes together, stopping one after the other, left to right. The whole show stays under 8 seconds.
+
+**Your pets.** The pen fills itself with your best pets, so nobody has to open a menu. The best pet follows you about, with its name and "1 in 4,000" over it. The **My Pets** panel is there for those who like it: a list with picture, chance tag, name, "+$231/s" and a blue button to put the pet in the pen or take it out, and a padlock that protects it; along the bottom **EQUIP BEST**, **+1 SLOT** with its price, and **SELL** for the spares. At most 100 pets in the bag; when it is full the weakest unlocked spares are sold by themselves.
 
 ## 8. Money and upgrades
 
@@ -128,7 +176,7 @@ Money is cash, written "$4.16K", green with a dark edge. Pets in the pen earn it
 
 - Next weight: buy pad in the park.
 - **Trail Shop:** 12 trails: Cloud, Ocean, Cherry, Lava, Frost, Storm, Gold, Rainbow, Galaxy, Neon, Candy, Secret. Each multiplies strength per lift.
-- **Upgrades:** Throw Power, Pet Cash, Luck, Auto Lift.
+- **Upgrades:** Throw Power, Pet Cash, Luck, Auto Lift, Double Throw, Triple Throw.
 - **Pen slots:** slot board.
 - **Rebirth:** portal. Stronger lifts and more cash for ever, plus a new pet.
 - **Index:** all pets by section and level, silhouettes for the missing ones, chances, and a tap on a level you have reached aims your throws there.
@@ -138,19 +186,21 @@ Money is cash, written "$4.16K", green with a dark edge. Pets in the pen earn it
 Positions as in the screenshots, drawn by us, better finished than most:
 
 - **Left middle:** three square buttons stacked: Shop (upgrades), Index, Rebirth. Bright gradient tile, thick dark edge, big hand-drawn icon breaking out of the frame, white outlined label along the bottom, red badge when something is ready.
-- **Right middle:** round Pets button with a paw.
+- **Right middle:** round Pets button with a paw. My Pets opens as a panel on the right, park still visible on the left (`805f832c`).
 - **Bottom left:** arm icon and strength, cash roll and "$4.16K", pets and "+$9/s". Icons and coloured outlined numbers straight on the world, no boxes.
 - **Bottom centre:** wide orange **THROW!** with a big egg overlapping its left end; LIFT beside it in blue with a barbell overlapping; small square red/green AUTO.
+- **Below THROW!:** tiles of your two best pets.
 - **Bottom right:** round see-through jump button. Joystick appears under the left thumb.
 - **Top centre:** one goal card: purple, picture at the left breaking the frame, what to do, progress bar, green CLAIM when done.
 - **Panels:** wide lilac header bar wider than the body, big icon breaking out at the left, white outlined title, dark purple body, a clear way out. YouTube asks us not to use an icon like its own close button in the top corner: use a red "DONE" tag or a back arrow. Trails and weights are big sideways cards, each with its own coloured background and a picture of the egg and its trail, name, rarity, "x2 strength" pill and price button (green if you can afford it, red if not).
 - **Type:** Montserrat 900 and 800 (`vendor/fonts/`), white or bright, with a thick dark outline (#150C2B). Names of places and weights are big, coloured and float in the world.
-- Works on phone upright, phone sideways, square and desktop. Upright phones: same places, smaller, main buttons across the bottom.
+- The dragon and giant scenes have the dragon's name, chance and luck bar top centre, where the section name was, and the egg card top right with the total luck.
+- Works on phone upright, phone sideways (match the second batch), square and desktop. Upright phones: same places, smaller, main buttons across the bottom.
 
 ## 10. Technical contract
 
 1. **No WebAssembly, eval or workers, no outside links.** Quantised GLB with no meshopt or Draco. Relative paths, plain file names.
-2. Scripts are classic, one IIFE each, adding one object to the global `EGG`. Load order: three, three-addons, toy-material, data, core, assets, stage, world, hero, pets-material, pets, bars, fx, sound, flight, hatch, ui, skyui, main. Nothing runs at load time; `EGG.main.boot()` starts it all.
+2. Scripts are classic, one IIFE each, adding one object to the global `EGG`. Load order: three, three-addons, toy-material, data, core, assets, stage, world, hero, pets-material, pets-look, pets, bars, fx, sound, sky, flight, hatch, ui, skyui, main. Nothing runs at load time; `EGG.main.boot()` starts it all.
 3. `next.html` is the new game while it is being built. `index.html` and `game.js` are the old game; leave them alone until the swap.
 4. Models face +Z in the game, stand on y = 0. One material per atlas: `toyMaterial({ map })`, atlas 1024 WebP, each file under 512 KB. Every prop is one top-level node with a clear name; moving parts are children named `<prop>__<part>` with the pivot in the right place.
 5. Hero bones: `bar, back, headTop` sockets, `bicepL/R, foreL/R` for arm growth. Clips: idle, run, jump, fall, land, lift, pump, mega, bounce, throw, watch, knockback, leanin, flinch, cheer, carry, carryrun, flex, wipe, plus `hold` (egg held in front with both hands).
@@ -168,6 +218,8 @@ Positions as in the screenshots, drawn by us, better finished than most:
 | city | `assets/city1.*`, `city2.*` | `tower_glass_a/b/c`, `tower_lattice`, `block_stone`, `block_brick`, `block_step`, `crane`, `wall`, `wall_corner`, `lights` (one swag section), `tree_a`, `tree_b`, `bush`, `billboard` |
 | park | `assets/park1.*`, `park2.*` | `trailstall`, `upstall`, `gate`, `fence`, `fence_post`, `slotboard`, `ring` (dashed), `pad`, `portal` + `portal__swirl`, `recordsign`, `egg`, `egg_top`, `egg_bottom` (zigzag split of the same egg) |
 | bars | `assets/bars1.*`, `bars2.*` | `bar_timber, bar_boulder, bar_iron, bar_tyre, bar_gold, bar_crystal, bar_magma, bar_thunder, bar_moon, bar_planet, bar_star, bar_hole`; along X, centred on the grip, grip radius .12 to .16 |
+| dragons | `assets/dragons.*` | `dragon` (skinned, side-on flyer), add-ons per type `jungle_*, frost_*, fire_*, amethyst_*, void_*, rainbow_*`, `giant_mallet`; clips `fly, grab, carry, drop, roar` |
+| sky | `assets/sky1.*`, `sky2.*`, `sky3.*` | scenery pieces for the 12 sections |
 | pets | `assets/pets_a.*`, `pets_b.*`, `pets_c.*` | see petkit |
 
 Old farm sets (`farm*`, `launch*`, `shops*`, old `bars1`) may be mined for parts, such as trees, fence and egg, and are deleted when nothing uses them.
