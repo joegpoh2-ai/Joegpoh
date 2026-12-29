@@ -134,6 +134,16 @@ One dominant hue per place. Colour goes deep blue > indigo > rust > gold-green >
 
 # Corrections that override anything above or below
 
+0. **KEEP IT SIMPLE. This beats every other rule here.** The latest instruction from the owner: "don't make it complicated", and make it something a child or teen can't put down.
+   - The whole game is: tap to LIFT, THROW, HATCH, get stronger, go higher. Anyone must understand it in 5 seconds without reading.
+   - ONE big button on screen. ONE goal at a time, shown as a picture and a bar. Never more than one message at once.
+   - First egg in the sky within 15 seconds. Something new (bar, pet, place, trail) every 10 to 20 seconds early on. Repeat throws take about 7 seconds. "One more throw" is the feeling to protect.
+   - Start with lift and throw only. Shop, pets and trails buttons appear when first useful. The place picker, album and rebirth appear later, and the player never needs them to have fun.
+   - CUT for now: steering for pickups in flight, album pay, luck feathers, best-place ghosts, sky moods, any extra currency. Pet stars happen by themselves with no menu.
+   - Words on screen: short and few. Prefer a picture and a number.
+   - The hen joke is seen, never explained. No story text.
+   - It must be fun because lifting, throwing and hatching feel great, not because of pressure: still no fake timers, streaks, lost rewards, gambling wheels or paid items.
+
 1. **No WebAssembly, eval or workers.** The Playables rules let YouTube turn down games that use them. Ship quantised GLB (KHR_mesh_quantization) with NO meshopt or Draco compression. `three-addons.min.js` must not contain the Meshopt decoder.
 2. Hero, pets, weights and buildings are all modelled in Blender with `art/blender/toy.py`. No downloaded models ship. Sounds marked CC0 may ship with their credit.
 3. No donut bar. The Moon bar is a cracked eggshell-and-moon-rock bar called "Crater Egg". Flight pickups are steered into, never tapped.
